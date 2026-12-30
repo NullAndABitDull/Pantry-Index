@@ -4,7 +4,7 @@ const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 export async function listGeminiModels(apiKey) {
   if (!apiKey) throw new Error("Missing Gemini API key.");
-  const res = await fetch(`${API_BASE}/models`, {
+  const res = await fetch(`${API_BASE}/models?pageSize=1000`, {
     headers: { "x-goog-api-key": apiKey }
   });
   if (!res.ok) {
@@ -28,6 +28,20 @@ export function isLikelyUrl(input) {
   }
 }
 
+function extractJsonObject(text) {
+  const cleaned = String(text || "")
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error("Could not find valid JSON in AI response.");
+  }
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
 export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames }) {
   if (!apiKey || !model) {
     throw new Error("Please configure your Gemini API key and model in Settings.");
@@ -47,14 +61,13 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
   ].join("\n\n");
 
   const body = {
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: {
-      responseMimeType: "application/json"
-    }
+    contents: [{ role: "user", parts: [{ text: prompt }] }]
   };
 
   if (isUrl) {
     body.tools = [{ url_context: {} }];
+  } else {
+    body.generationConfig = { responseMimeType: "application/json" };
   }
 
   const res = await fetch(`${API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
@@ -73,17 +86,24 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
   const data = await res.json();
 
   if (isUrl) {
-    const meta = data.candidates?.[0]?.urlContextMetadata?.urlMetadata?.[0];
-    if (meta && meta.urlRetrievalStatus && !meta.urlRetrievalStatus.includes("SUCCESS")) {
+    const metaList = data.candidates?.[0]?.urlContextMetadata?.urlMetadata || [];
+    const okMeta = metaList.find(
+      (m) => typeof m.urlRetrievalStatus === "string" && m.urlRetrievalStatus.includes("SUCCESS")
+    );
+    if (!okMeta) {
       throw new Error("Could not retrieve the recipe link. Please paste the recipe text instead.");
     }
   }
 
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  if (!rawText) throw new Error("Empty response from Gemini.");
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const joinedText = parts
+    .filter((p) => p && !p.thought && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("\n");
 
-  const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
-  const parsed = JSON.parse(cleaned);
+  if (!joinedText) throw new Error("Empty response from Gemini.");
+
+  const parsed = extractJsonObject(joinedText);
   return validateRecipeJson(parsed, isUrl ? trimmed : "");
 }
 

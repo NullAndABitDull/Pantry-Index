@@ -12,10 +12,11 @@
   </style>
 </head>
 <body>
-  <h1>logic.js Test Results</h1>
+  <h1>logic.js &amp; db.js Test Results</h1>
   <ul id="results"></ul>
   <script type="module">
-    import { calculateGroceries, computeCookDeductions } from "./logic.js";
+    import { calculateGroceries, computeCookDeductions, ceilEpsilon } from "./logic.js";
+    import { validateBackupPayload } from "./db.js";
 
     const out = document.getElementById("results");
     function assert(name, cond) {
@@ -48,6 +49,40 @@
 
     const dFloor = computeCookDeductions([{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 2 }], recipes[1], 1);
     assert("Cooking floors stock at 0 and records actual deducted (2)", dFloor.updatedPantry[0].quantity === 0 && dFloor.deducted[0].quantity === 2);
+
+    // Item 2: backup validation rejects bad id before transaction
+    let badRejected = false;
+    try {
+      validateBackupPayload({
+        app: "pantry-recipe-book",
+        version: 1,
+        pantry: [{ id: {}, name: "x", unit: "g", quantity: 10 }],
+        recipes: [],
+        plan: []
+      });
+    } catch {
+      badRejected = true;
+    }
+    assert("Item 2: validateBackupPayload rejects invalid record id", badRejected);
+
+    // Item 3: duplicate check shape for upsertPantryItem
+    const validBackup = (() => {
+      validateBackupPayload({
+        app: "pantry-recipe-book",
+        version: 1,
+        pantry: [{ id: 1, name: "Rice", nameKey: "rice", unit: "g", quantity: 1000, category: "Dry Goods" }],
+        recipes: [],
+        plan: []
+      });
+      return true;
+    })();
+    assert("Item 3: valid backup payload passes validation", validBackup);
+
+    // Item 4: 21 g, base 7 servings, cooking 9 -> 27 (not 28)
+    const rScale = [{ id: 9, title: "Pasta", baseServings: 7, ingredients: [{ name: "Pasta", nameKey: "pasta", unit: "g", quantity: 21 }] }];
+    const pScale = [{ id: 99, recipeId: 9, servings: 9, status: "planned" }];
+    const gScale = calculateGroceries([], rScale, pScale);
+    assert("Item 4: 21g / 7 * 9 rounds to 27 (not 28)", gScale.missingItems[0].missing === 27 && ceilEpsilon(27) === 27);
   </script>
 </body>
 </html>

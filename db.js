@@ -49,7 +49,7 @@ function txDone(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("Transaction aborted."));
   });
 }
 
@@ -60,7 +60,6 @@ function reqPromise(req) {
   });
 }
 
-// Generic helpers
 export async function getAll(storeName) {
   const db = await openDB();
   const tx = db.transaction(storeName, "readonly");
@@ -88,7 +87,6 @@ export async function deleteItem(storeName, id) {
   await txDone(tx);
 }
 
-// Settings helpers
 export async function getSetting(key, fallback = "") {
   const rec = await getById("settings", key);
   return rec ? rec.value : fallback;
@@ -98,55 +96,115 @@ export async function setSetting(key, value) {
   return putItem("settings", { key, value });
 }
 
-// Pantry helpers (unique on nameKey + unit)
-export async function upsertPantryItem({ id, name, unit, quantity, category }) {
-  const nameKey = makeNameKey(name);
+function isValidKeyValue(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
+}
+
+export function validateBackupPayload(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Invalid backup file format.");
+  }
+  if (payload.app !== "pantry-recipe-book") {
+    throw new Error("Backup app identifier does not match.");
+  }
+  if (payload.version !== 1) {
+    throw new Error("Unsupported backup version.");
+  }
+  if (!Array.isArray(payload.pantry) || !Array.isArray(payload.recipes) || !Array.isArray(payload.plan)) {
+    throw new Error("Backup is missing pantry, recipes, or plan arrays.");
+  }
+
+  for (const item of payload.pantry) {
+    if (!item || typeof item !== "object") throw new Error("Invalid pantry record.");
+    if (item.id !== undefined && !isValidKeyValue(item.id)) throw new Error("Invalid pantry id.");
+    if (typeof item.name !== "string" || !item.name.trim()) throw new Error("Invalid pantry name.");
+    if (item.unit !== "g" && item.unit !== "pc") throw new Error("Invalid pantry unit.");
+    if (typeof item.quantity !== "number" || !Number.isFinite(item.quantity)) throw new Error("Invalid pantry quantity.");
+  }
+
+  for (const r of payload.recipes) {
+    if (!r || typeof r !== "object") throw new Error("Invalid recipe record.");
+    if (r.id !== undefined && !isValidKeyValue(r.id)) throw new Error("Invalid recipe id.");
+    if (typeof r.title !== "string" || !r.title.trim()) throw new Error("Invalid recipe title.");
+    if (!Array.isArray(r.ingredients)) throw new Error("Invalid recipe ingredients.");
+  }
+
+  for (const p of payload.plan) {
+    if (!p || typeof p !== "object") throw new Error("Invalid plan record.");
+    if (p.id !== undefined && !isValidKeyValue(p.id)) throw new Error("Invalid plan id.");
+    if (p.status !== "planned" && p.status !== "cooked") throw new Error("Invalid plan status.");
+    if (typeof p.servings !== "number" || !Number.isFinite(p.servings)) throw new Error("Invalid plan servings.");
+  }
+}
+
+// Fix 3 & 5: Do not silently overwrite stock on add; ask on duplicate; catch edit conflicts
+export async function upsertPantryItem({ id, name, unit, quantity, category, onDuplicate }) {
+  const trimmedName = String(name || "").trim();
+  const nameKey = makeNameKey(trimmedName);
+  if (!nameKey) throw new Error("Item name is required.");
   const cleanQty = Math.max(0, Number(quantity) || 0);
   const cleanCat = CATEGORIES.includes(category) ? category : "Other";
+
   const db = await openDB();
   const tx = db.transaction("pantry", "readwrite");
   const store = tx.objectStore("pantry");
+  const index = store.index("nameKey_unit");
 
-  if (id) {
-    const existing = await reqPromise(store.get(id));
-    if (existing) {
+  try {
+    if (id !== undefined && id !== null) {
+      const existing = await reqPromise(store.get(id));
+      if (!existing) throw new Error("Pantry item not found.");
+
+      const conflict = await reqPromise(index.get([nameKey, unit]));
+      if (conflict && conflict.id !== id) {
+        throw new Error(`"${trimmedName}" (${unit}) already exists in your pantry.`);
+      }
+
       store.put({
         ...existing,
-        name: name.trim(),
+        name: trimmedName,
         nameKey,
         unit,
         quantity: cleanQty,
         category: cleanCat
       });
       await txDone(tx);
-      return id;
+      return { action: "updated", id };
     }
-  }
 
-  const index = store.index("nameKey_unit");
-  const match = await reqPromise(index.get([nameKey, unit]));
-  if (match) {
-    store.put({
-      ...match,
-      name: name.trim(),
-      quantity: cleanQty,
-      category: cleanCat
-    });
+    const match = await reqPromise(index.get([nameKey, unit]));
+    if (match) {
+      const shouldAdd = typeof onDuplicate === "function" ? await onDuplicate(match, cleanQty) : false;
+      if (!shouldAdd) {
+        tx.abort();
+        return { action: "cancelled", id: match.id };
+      }
+      const nextQty = Math.round((Number(match.quantity) + cleanQty) * 100) / 100;
+      store.put({
+        ...match,
+        name: trimmedName,
+        quantity: nextQty,
+        category: cleanCat
+      });
+      await txDone(tx);
+      return { action: "added", id: match.id, quantity: nextQty };
+    }
+
+    const newId = await reqPromise(
+      store.add({
+        name: trimmedName,
+        nameKey,
+        unit,
+        quantity: cleanQty,
+        category: cleanCat
+      })
+    );
     await txDone(tx);
-    return match.id;
+    return { action: "created", id: newId };
+  } catch (err) {
+    try { tx.abort(); } catch {}
+    throw err;
   }
-
-  const newId = await reqPromise(
-    store.add({
-      name: name.trim(),
-      nameKey,
-      unit,
-      quantity: cleanQty,
-      category: cleanCat
-    })
-  );
-  await txDone(tx);
-  return newId;
 }
 
 export async function addToPantryStock({ name, nameKey, unit, amount, category = "Other" }) {
@@ -164,7 +222,7 @@ export async function addToPantryStock({ name, nameKey, unit, amount, category =
     });
   } else {
     store.add({
-      name: name.trim(),
+      name: String(name || "").trim(),
       nameKey: key,
       unit,
       quantity: addQty,
@@ -174,7 +232,6 @@ export async function addToPantryStock({ name, nameKey, unit, amount, category =
   await txDone(tx);
 }
 
-// Delete recipe + its planned entries in one transaction
 export async function deleteRecipeAndPlan(recipeId) {
   const db = await openDB();
   const tx = db.transaction(["recipes", "plan"], "readwrite");
@@ -189,7 +246,6 @@ export async function deleteRecipeAndPlan(recipeId) {
   await txDone(tx);
 }
 
-// Mark dish cooked in a single transaction
 export async function markPlanCooked(planId, computeDeductionsFn) {
   const db = await openDB();
   const tx = db.transaction(["plan", "recipes", "pantry"], "readwrite");
@@ -227,7 +283,6 @@ export async function markPlanCooked(planId, computeDeductionsFn) {
   return { ok: true, deducted };
 }
 
-// Undo cooked dish in a single transaction
 export async function undoPlanCooked(planId) {
   const db = await openDB();
   const tx = db.transaction(["plan", "pantry"], "readwrite");
@@ -271,7 +326,6 @@ export async function undoPlanCooked(planId) {
   return { ok: true };
 }
 
-// Backup export (excludes geminiKey)
 export async function exportBackupData() {
   const [pantry, recipes, plan, geminiModel, lastBackupAt] = await Promise.all([
     getAll("pantry"),
@@ -289,39 +343,37 @@ export async function exportBackupData() {
     plan,
     settings: {
       geminiModel,
-      lastBackupAt: new Date().toISOString()
+      lastBackupAt
     }
   };
 }
 
+// Fix 2: Validate before opening transaction, abort on any error
 export async function importBackupData(payload) {
-  if (
-    !payload ||
-    typeof payload !== "object" ||
-    !Array.isArray(payload.pantry) ||
-    !Array.isArray(payload.recipes) ||
-    !Array.isArray(payload.plan)
-  ) {
-    throw new Error("Invalid backup file format.");
-  }
+  validateBackupPayload(payload);
+
   const db = await openDB();
   const tx = db.transaction(["pantry", "recipes", "plan", "settings"], "readwrite");
-  tx.objectStore("pantry").clear();
-  tx.objectStore("recipes").clear();
-  tx.objectStore("plan").clear();
+  try {
+    tx.objectStore("pantry").clear();
+    tx.objectStore("recipes").clear();
+    tx.objectStore("plan").clear();
 
-  for (const item of payload.pantry) tx.objectStore("pantry").put(item);
-  for (const r of payload.recipes) tx.objectStore("recipes").put(r);
-  for (const p of payload.plan) tx.objectStore("plan").put(p);
+    for (const item of payload.pantry) tx.objectStore("pantry").put(item);
+    for (const r of payload.recipes) tx.objectStore("recipes").put(r);
+    for (const p of payload.plan) tx.objectStore("plan").put(p);
 
-  if (payload.settings?.geminiModel) {
-    tx.objectStore("settings").put({ key: "geminiModel", value: payload.settings.geminiModel });
+    if (payload.settings?.geminiModel) {
+      tx.objectStore("settings").put({ key: "geminiModel", value: payload.settings.geminiModel });
+    }
+    tx.objectStore("settings").put({ key: "lastBackupAt", value: new Date().toISOString() });
+    await txDone(tx);
+  } catch (err) {
+    try { tx.abort(); } catch {}
+    throw err;
   }
-  tx.objectStore("settings").put({ key: "lastBackupAt", value: new Date().toISOString() });
-  await txDone(tx);
 }
 
-// Clear only pantry-db and pantry- prefixed localStorage keys (never localStorage.clear())
 export async function clearAllPantryData() {
   const db = await openDB();
   const tx = db.transaction(["pantry", "recipes", "plan", "settings"], "readwrite");

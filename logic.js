@@ -5,13 +5,10 @@ export function makeNameKey(name) {
     .replace(/\s+/g, " ");
 }
 
-/**
- * Calculate live consolidated grocery list from pantry, recipes, and plan.
- * Rules:
- * - need = sum over planned dishes of (quantity * servings / baseServings), matched on nameKey + unit
- * - missing = max(0, need - stock), rounded UP to a whole g or pc
- * - 'taste' items listed separately as "check you have these"
- */
+export function ceilEpsilon(value) {
+  return Math.ceil((Number(value) || 0) - 1e-9);
+}
+
 export function calculateGroceries(pantryItems, recipes, planEntries) {
   const recipeMap = new Map(recipes.map((r) => [r.id, r]));
   const stockMap = new Map();
@@ -59,14 +56,14 @@ export function calculateGroceries(pantryItems, recipes, planEntries) {
     const stockInfo = stockMap.get(key);
     const stockQty = stockInfo ? stockInfo.quantity : 0;
     const rawMissing = req.need - stockQty;
-    if (rawMissing > 0) {
+    if (rawMissing > 1e-9) {
       missingItems.push({
         name: stockInfo?.name || req.name,
         nameKey: req.nameKey,
         unit: req.unit,
-        need: Math.round(req.need * 100) / 100,
+        need: ceilEpsilon(req.need),
         stock: stockQty,
-        missing: Math.ceil(rawMissing),
+        missing: ceilEpsilon(rawMissing),
         category: stockInfo?.category || "Other"
       });
     }
@@ -89,10 +86,6 @@ export function calculateGroceries(pantryItems, recipes, planEntries) {
   };
 }
 
-/**
- * Pure deduction calculation for marking a dish as cooked.
- * Floors pantry stock at 0 and records exact deducted amounts for Undo.
- */
 export function computeCookDeductions(pantryItems, recipe, servings) {
   const baseServings = Math.max(1, Number(recipe.baseServings) || 1);
   const scale = (Number(servings) || 0) / baseServings;

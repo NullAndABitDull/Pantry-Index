@@ -68,11 +68,13 @@ function toggleTheme() {
 }
 
 // Modal sheet
-function openModal(title, contentNode) {
+function openModal(title, contentNode, lockBackdrop = false) {
   document.getElementById("modal-title").textContent = title;
   const body = document.getElementById("modal-body");
   body.replaceChildren(contentNode);
-  document.getElementById("modal-backdrop").classList.remove("hidden");
+  const backdrop = document.getElementById("modal-backdrop");
+  backdrop.dataset.lockBackdrop = lockBackdrop ? "1" : "0";
+  backdrop.classList.remove("hidden");
 }
 
 function closeModal() {
@@ -259,19 +261,29 @@ function openPantryForm(existing = null) {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    await upsertPantryItem({
-      id: existing ? existing.id : undefined,
-      name: nameInput.value,
-      unit: unitSelect.value,
-      quantity: Number(qtyInput.value),
-      category: catSelect.value
-    });
-    closeModal();
-    showToast(existing ? "Pantry updated" : "Added to pantry");
-    await refreshData();
+    try {
+      const res = await upsertPantryItem({
+        id: existing ? existing.id : undefined,
+        name: nameInput.value,
+        unit: unitSelect.value,
+        quantity: Number(qtyInput.value),
+        category: catSelect.value,
+        onDuplicate: async (match, addQty) =>
+          confirm(`"${match.name}" (${match.unit}) already has ${match.quantity}. Add ${addQty} to it?`)
+      });
+      if (res.action === "cancelled") {
+        showToast("Cancelled — existing stock kept");
+        return;
+      }
+      closeModal();
+      showToast(res.action === "added" ? `Stock updated to ${res.quantity}` : existing ? "Pantry updated" : "Added to pantry");
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || "Could not save pantry item");
+    }
   });
 
-  openModal(existing ? "Edit Pantry Item" : "Add Pantry Item", form);
+  openModal(existing ? "Edit Pantry Item" : "Add Pantry Item", form, true);
 }
 
 // ---------------- RECIPES ----------------
@@ -451,7 +463,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     await refreshData();
   });
 
-  openModal(isReview ? "Review Imported Recipe" : existing?.id ? "Edit Recipe" : "Manual Recipe", form);
+  openModal(isReview ? "Review Imported Recipe" : existing?.id ? "Edit Recipe" : "Manual Recipe", form, true);
 }
 
 function openAiImportModal() {
@@ -753,7 +765,7 @@ function bindEvents() {
   document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
   document.getElementById("modal-close").addEventListener("click", closeModal);
   document.getElementById("modal-backdrop").addEventListener("click", (e) => {
-    if (e.target.id === "modal-backdrop") closeModal();
+    if (e.target.id === "modal-backdrop" && e.currentTarget.dataset.lockBackdrop !== "1") closeModal();
   });
 
   document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -783,11 +795,15 @@ function bindEvents() {
 
   document.getElementById("btn-share-groceries").addEventListener("click", async () => {
     const text = formatGroceryText();
-    if (navigator.share) {
-      await navigator.share({ title: "Grocery List", text });
-    } else {
-      await navigator.clipboard.writeText(text);
-      showToast("Copied to clipboard");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Grocery List", text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        showToast("Copied to clipboard");
+      }
+    } catch (err) {
+      if (err?.name !== "AbortError") showToast("Share failed");
     }
   });
 
@@ -802,6 +818,8 @@ function bindEvents() {
   document.getElementById("btn-load-models").addEventListener("click", async () => {
     const key = document.getElementById("setting-gemini-key").value.trim();
     try {
+      await setSetting("geminiKey", key);
+      const prevModel = await getSetting("geminiModel", "");
       const models = await listGeminiModels(key);
       const sel = document.getElementById("setting-gemini-model");
       sel.replaceChildren();
@@ -810,8 +828,15 @@ function bindEvents() {
         opt.value = m.name;
         sel.appendChild(opt);
       }
-      if (models[0]) await setSetting("geminiModel", models[0].name);
-      showToast(`Loaded ${models.length} models`);
+      const flash = models.find((m) => /flash/i.test(m.name));
+      const chosen = models.some((m) => m.name === prevModel)
+        ? prevModel
+        : (flash?.name || models[0]?.name || "");
+      if (chosen) {
+        sel.value = chosen;
+        await setSetting("geminiModel", chosen);
+      }
+      showToast(`Key saved • Loaded ${models.length} models`);
     } catch (err) {
       showToast(err.message);
     }
@@ -822,17 +847,34 @@ function bindEvents() {
   });
 
   document.getElementById("btn-export-backup").addEventListener("click", async () => {
-    const data = await exportBackupData();
-    await setSetting("lastBackupAt", data.settings.lastBackupAt);
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `pantry-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("Backup exported (API key excluded)");
-    renderSettingsMeta();
+    try {
+      const data = await exportBackupData();
+      const filename = `pantry-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const jsonStr = JSON.stringify(data, null, 2);
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      const file = typeof File !== "undefined" ? new File([blob], filename, { type: "application/json" }) : null;
+
+      if (isIOS && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      const nowIso = new Date().toISOString();
+      await setSetting("lastBackupAt", nowIso);
+      showToast("Backup exported (API key excluded)");
+      renderSettingsMeta();
+    } catch (err) {
+      if (err?.name !== "AbortError") showToast(err.message || "Export failed");
+    }
   });
 
   document.getElementById("input-import-backup").addEventListener("change", async (e) => {
