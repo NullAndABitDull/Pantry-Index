@@ -394,8 +394,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   const stepsLabel = el("label", "field-label", "Steps (one per line)");
   const stepsArea = el("textarea", "input-field");
   stepsArea.rows = 4;
-  stepsArea.value = existing?.steps?.length ? existing.steps.join("
-") : prefillStepsText;
+  stepsArea.value = existing?.steps?.length ? existing.steps.join("\n") : prefillStepsText;
 
   const actions = el("div", "row-gap");
   const saveBtn = el("button", "btn primary", isReview ? "Save Imported Recipe" : "Save Recipe");
@@ -433,8 +432,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     }
 
     const steps = stepsArea.value
-      .split("
-")
+      .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
 
@@ -705,17 +703,14 @@ function formatGroceryText() {
   if (missingItems.length === 0 && tasteItems.length === 0) return "Grocery list is empty.";
   const lines = ["Pantry Grocery List:"];
   for (const [cat, items] of grouped.entries()) {
-    lines.push(`
-${cat}`);
+    lines.push(`\n${cat}`);
     for (const i of items) lines.push(`- ${i.name}: ${i.missing} ${i.unit}`);
   }
   if (tasteItems.length > 0) {
-    lines.push("
-Check you have these (to taste):");
+    lines.push("\nCheck you have these (to taste):");
     for (const t of tasteItems) lines.push(`- ${t.name}`);
   }
-  return lines.join("
-");
+  return lines.join("\n");
 }
 
 // ---------------- SETTINGS ----------------
