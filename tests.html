@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pantry Logic Tests</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; padding: 20px; background: #F7F4ED; color: #10233F; }
+    .pass { color: #1A5E3A; font-weight: 700; }
+    .fail { color: #8E2C2C; font-weight: 700; }
+    li { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <h1>logic.js Test Results</h1>
+  <ul id="results"></ul>
+  <script type="module">
+    import { calculateGroceries, computeCookDeductions } from "./logic.js";
+
+    const out = document.getElementById("results");
+    function assert(name, cond) {
+      const li = document.createElement("li");
+      li.textContent = `${cond ? "PASS" : "FAIL"}: ${name}`;
+      li.className = cond ? "pass" : "fail";
+      out.appendChild(li);
+    }
+
+    const pantry = [{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 6, category: "Dairy & Eggs" }];
+    const recipes = [
+      { id: 1, title: "Omelette", baseServings: 2, ingredients: [{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 4 }] },
+      { id: 2, title: "Cake", baseServings: 1, ingredients: [{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 5 }] }
+    ];
+    const plan = [
+      { id: 10, recipeId: 1, servings: 2, status: "planned" },
+      { id: 11, recipeId: 2, servings: 1, status: "planned" }
+    ];
+
+    const groc = calculateGroceries(pantry, recipes, plan);
+    const eggsLine = groc.missingItems.find((i) => i.nameKey === "eggs");
+    assert("Two recipes needing 4 and 5 eggs with 6 in stock -> missing 3", eggsLine && eggsLine.missing === 3);
+
+    const stocked = [{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 9, category: "Dairy & Eggs" }];
+    const d1 = computeCookDeductions(stocked, recipes[0], 2);
+    assert("Cooking recipe 1 deducts 4 eggs (5 left)", d1.updatedPantry[0].quantity === 5 && d1.deducted[0].quantity === 4);
+
+    const d2 = computeCookDeductions(d1.updatedPantry, recipes[1], 1);
+    assert("Cooking recipe 2 deducts 5 eggs (0 left)", d2.updatedPantry[0].quantity === 0 && d2.deducted[0].quantity === 5);
+
+    const dFloor = computeCookDeductions([{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 2 }], recipes[1], 1);
+    assert("Cooking floors stock at 0 and records actual deducted (2)", dFloor.updatedPantry[0].quantity === 0 && dFloor.deducted[0].quantity === 2);
+  </script>
+</body>
+</html>

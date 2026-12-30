@@ -1,0 +1,16 @@
+{
+  "name": "Pantry + Recipe Book",
+  "short_name": "Pantry",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7F4ED",
+  "theme_color": "#10233F",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

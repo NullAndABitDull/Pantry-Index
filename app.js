@@ -1,0 +1,878 @@
+import {
+  CATEGORIES,
+  makeNameKey,
+  getAll,
+  putItem,
+  getSetting,
+  setSetting,
+  upsertPantryItem,
+  addToPantryStock,
+  deleteItem,
+  deleteRecipeAndPlan,
+  markPlanCooked,
+  undoPlanCooked,
+  exportBackupData,
+  importBackupData,
+  clearAllPantryData
+} from "./db.js";
+import { calculateGroceries, computeCookDeductions } from "./logic.js";
+import { listGeminiModels, importRecipeWithAI } from "./ai.js";
+
+const TAB_ORDER = ["pantry", "recipes", "cook", "groceries", "settings"];
+const TAB_TITLES = {
+  pantry: "Pantry",
+  recipes: "Recipes",
+  cook: "Cook",
+  groceries: "Groceries",
+  settings: "Settings"
+};
+
+const state = {
+  tab: "pantry",
+  pantryCategory: "All",
+  pantrySearch: "",
+  cookView: "planned",
+  pantry: [],
+  recipes: [],
+  plan: []
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.add("hidden"), 2400);
+}
+
+// Theme management (prefixed key: pantry-theme)
+function applyTheme(theme) {
+  const t = theme === "night" ? "night" : "day";
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("pantry-theme", t);
+  document.getElementById("theme-toggle").textContent = t === "night" ? "Day" : "Night";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", t === "night" ? "#0B1424" : "#F7F4ED");
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme");
+  applyTheme(cur === "night" ? "day" : "night");
+}
+
+// Modal sheet
+function openModal(title, contentNode) {
+  document.getElementById("modal-title").textContent = title;
+  const body = document.getElementById("modal-body");
+  body.replaceChildren(contentNode);
+  document.getElementById("modal-backdrop").classList.remove("hidden");
+}
+
+function closeModal() {
+  document.getElementById("modal-backdrop").classList.add("hidden");
+  document.getElementById("modal-body").replaceChildren();
+}
+
+// Tab switching with gliding pill indicator
+function switchTab(tab) {
+  if (!TAB_ORDER.includes(tab)) return;
+  state.tab = tab;
+  document.getElementById("page-title").textContent = TAB_TITLES[tab];
+
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.dataset.tab === tab);
+  });
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+  });
+
+  const idx = TAB_ORDER.indexOf(tab);
+  document.getElementById("nav-pill-indicator").style.transform = `translateX(${idx * 100}%)`;
+  renderAll();
+}
+
+function updateSuggestions() {
+  const list = document.getElementById("ingredient-suggestions");
+  const names = new Set();
+  for (const p of state.pantry) names.add(p.name);
+  for (const r of state.recipes) {
+    for (const ing of r.ingredients || []) names.add(ing.name);
+  }
+  list.replaceChildren();
+  for (const n of Array.from(names).sort()) {
+    const opt = document.createElement("option");
+    opt.value = n;
+    list.appendChild(opt);
+  }
+}
+
+async function refreshData() {
+  const [pantry, recipes, plan] = await Promise.all([
+    getAll("pantry"),
+    getAll("recipes"),
+    getAll("plan")
+  ]);
+  state.pantry = pantry;
+  state.recipes = recipes;
+  state.plan = plan;
+  updateSuggestions();
+  renderAll();
+}
+
+function renderAll() {
+  renderPantry();
+  renderRecipes();
+  renderCook();
+  renderGroceries();
+  renderSettingsMeta();
+}
+
+// ---------------- PANTRY ----------------
+function renderPantry() {
+  document.getElementById("kpi-pantry-count").textContent = String(state.pantry.length);
+  const zeroCount = state.pantry.filter((p) => Number(p.quantity) <= 0).length;
+  document.getElementById("kpi-pantry-zero").textContent = String(zeroCount);
+
+  const pills = document.getElementById("pantry-category-pills");
+  pills.replaceChildren();
+  for (const cat of ["All", ...CATEGORIES]) {
+    const btn = el("button", `filter-pill${state.pantryCategory === cat ? " active" : ""}`, cat);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      state.pantryCategory = cat;
+      renderPantry();
+    });
+    pills.appendChild(btn);
+  }
+
+  const q = state.pantrySearch.toLowerCase().trim();
+  const filtered = state.pantry.filter((item) => {
+    const catOk = state.pantryCategory === "All" || item.category === state.pantryCategory;
+    const searchOk = !q || item.name.toLowerCase().includes(q);
+    return catOk && searchOk;
+  });
+
+  const container = document.getElementById("pantry-list");
+  container.replaceChildren();
+
+  if (filtered.length === 0) {
+    container.appendChild(el("div", "empty-state", "No pantry items yet. Tap + Add to stock your kitchen."));
+    return;
+  }
+
+  const grouped = new Map();
+  for (const item of filtered) {
+    const cat = item.category || "Other";
+    if (!grouped.has(cat)) grouped.set(cat, []);
+    grouped.get(cat).push(item);
+  }
+
+  for (const [cat, items] of grouped.entries()) {
+    const card = el("div", "card");
+    card.appendChild(el("div", "group-header", cat));
+    items.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of items) {
+      const row = el("div", "list-row");
+      const left = el("div");
+      left.appendChild(el("div", "", item.name));
+      row.appendChild(left);
+
+      const right = el("div", "row-gap");
+      right.style.marginTop = "0";
+      right.style.alignItems = "center";
+      right.appendChild(el("span", "qty-badge", `${item.quantity} ${item.unit}`));
+      const editBtn = el("button", "btn secondary small", "Edit");
+      editBtn.type = "button";
+      editBtn.addEventListener("click", () => openPantryForm(item));
+      right.appendChild(editBtn);
+
+      row.appendChild(right);
+      card.appendChild(row);
+    }
+    container.appendChild(card);
+  }
+}
+
+function openPantryForm(existing = null) {
+  const form = el("form");
+
+  const nameLabel = el("label", "field-label", "Item Name");
+  const nameInput = el("input", "input-field");
+  nameInput.type = "text";
+  nameInput.required = true;
+  nameInput.setAttribute("list", "ingredient-suggestions");
+  nameInput.value = existing ? existing.name : "";
+
+  const unitLabel = el("label", "field-label", "Unit");
+  const unitSelect = el("select", "input-field");
+  for (const u of ["g", "pc"]) {
+    const opt = el("option", "", u === "g" ? "Grams (g)" : "Pieces (pc)");
+    opt.value = u;
+    if (existing && existing.unit === u) opt.selected = true;
+    unitSelect.appendChild(opt);
+  }
+
+  const qtyLabel = el("label", "field-label", "Quantity");
+  const qtyInput = el("input", "input-field");
+  qtyInput.type = "number";
+  qtyInput.min = "0";
+  qtyInput.step = "any";
+  qtyInput.required = true;
+  qtyInput.value = existing ? String(existing.quantity) : "0";
+
+  const catLabel = el("label", "field-label", "Category");
+  const catSelect = el("select", "input-field");
+  for (const c of CATEGORIES) {
+    const opt = el("option", "", c);
+    opt.value = c;
+    if ((existing ? existing.category : "Other") === c) opt.selected = true;
+    catSelect.appendChild(opt);
+  }
+
+  const actions = el("div", "row-gap");
+  const saveBtn = el("button", "btn primary", existing ? "Save Changes" : "Add Item");
+  saveBtn.type = "submit";
+  actions.appendChild(saveBtn);
+
+  if (existing) {
+    const delBtn = el("button", "btn danger", "Delete");
+    delBtn.type = "button";
+    delBtn.addEventListener("click", async () => {
+      if (confirm(`Delete "${existing.name}" from pantry?`)) {
+        await deleteItem("pantry", existing.id);
+        closeModal();
+        showToast("Item deleted");
+        await refreshData();
+      }
+    });
+    actions.appendChild(delBtn);
+  }
+
+  form.append(nameLabel, nameInput, unitLabel, unitSelect, qtyLabel, qtyInput, catLabel, catSelect, actions);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await upsertPantryItem({
+      id: existing ? existing.id : undefined,
+      name: nameInput.value,
+      unit: unitSelect.value,
+      quantity: Number(qtyInput.value),
+      category: catSelect.value
+    });
+    closeModal();
+    showToast(existing ? "Pantry updated" : "Added to pantry");
+    await refreshData();
+  });
+
+  openModal(existing ? "Edit Pantry Item" : "Add Pantry Item", form);
+}
+
+// ---------------- RECIPES ----------------
+function renderRecipes() {
+  document.getElementById("kpi-recipes-count").textContent = String(state.recipes.length);
+  const plannedCount = state.plan.filter((p) => p.status === "planned").length;
+  document.getElementById("kpi-recipes-planned").textContent = String(plannedCount);
+
+  const container = document.getElementById("recipes-list");
+  container.replaceChildren();
+
+  if (state.recipes.length === 0) {
+    container.appendChild(el("div", "empty-state", "No recipes saved yet. Add one manually or use AI Import."));
+    return;
+  }
+
+  for (const r of state.recipes) {
+    const card = el("div", "card");
+    const top = el("div", "list-row");
+    const left = el("div");
+    left.appendChild(el("div", "card-title", r.title));
+    left.appendChild(
+      el("div", "muted-text small", `Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
+    );
+    top.appendChild(left);
+    card.appendChild(top);
+
+    const actions = el("div", "row-gap");
+    const cookBtn = el("button", "btn primary small", "+ Plan to Cook");
+    cookBtn.type = "button";
+    cookBtn.addEventListener("click", async () => {
+      await putItem("plan", {
+        recipeId: r.id,
+        servings: r.baseServings || 1,
+        status: "planned",
+        cookedAt: null,
+        deducted: []
+      });
+      showToast(`Added "${r.title}" to Cook`);
+      await refreshData();
+    });
+
+    const editBtn = el("button", "btn secondary small", "Edit");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => openRecipeForm(r));
+
+    const delBtn = el("button", "btn danger small", "Delete");
+    delBtn.type = "button";
+    delBtn.addEventListener("click", async () => {
+      if (confirm(`Delete "${r.title}" and remove its planned entries?`)) {
+        await deleteRecipeAndPlan(r.id);
+        showToast("Recipe deleted");
+        await refreshData();
+      }
+    });
+
+    actions.append(cookBtn, editBtn, delBtn);
+    card.appendChild(actions);
+    container.appendChild(card);
+  }
+}
+
+function openRecipeForm(existing = null, prefillStepsText = "", isReview = false) {
+  const form = el("form");
+
+  const titleLabel = el("label", "field-label", "Recipe Title");
+  const titleInput = el("input", "input-field");
+  titleInput.required = true;
+  titleInput.value = existing ? existing.title : "";
+
+  const servLabel = el("label", "field-label", "Base Servings");
+  const servInput = el("input", "input-field");
+  servInput.type = "number";
+  servInput.min = "1";
+  servInput.step = "1";
+  servInput.required = true;
+  servInput.value = existing ? String(existing.baseServings || 1) : "2";
+
+  const ingHeader = el("label", "field-label", "Ingredients (g, pc, or to taste)");
+  const ingContainer = el("div");
+
+  function addIngRow(ing = { name: "", unit: "g", quantity: 0, estimated: false }) {
+    const row = el("div", "ingredient-edit-row");
+    const nIn = el("input", "input-field");
+    nIn.placeholder = "Name";
+    nIn.setAttribute("list", "ingredient-suggestions");
+    nIn.value = ing.name || "";
+
+    const qIn = el("input", "input-field");
+    qIn.type = "number";
+    qIn.min = "0";
+    qIn.step = "any";
+    qIn.placeholder = "Qty";
+    qIn.value = ing.unit === "taste" ? "0" : String(ing.quantity ?? "");
+
+    const uSel = el("select", "input-field");
+    for (const u of ["g", "pc", "taste"]) {
+      const o = el("option", "", u);
+      o.value = u;
+      if (ing.unit === u) o.selected = true;
+      uSel.appendChild(o);
+    }
+
+    const rmBtn = el("button", "icon-btn", "×");
+    rmBtn.type = "button";
+    rmBtn.addEventListener("click", () => row.remove());
+
+    row.append(nIn, qIn, uSel, rmBtn);
+    row.dataset.estimated = ing.estimated ? "1" : "0";
+    ingContainer.appendChild(row);
+  }
+
+  const initialIngs = existing?.ingredients?.length ? existing.ingredients : [{ name: "", unit: "g", quantity: "" }];
+  initialIngs.forEach(addIngRow);
+
+  const addIngBtn = el("button", "btn secondary small", "+ Add Ingredient");
+  addIngBtn.type = "button";
+  addIngBtn.addEventListener("click", () => addIngRow());
+
+  const stepsLabel = el("label", "field-label", "Steps (one per line)");
+  const stepsArea = el("textarea", "input-field");
+  stepsArea.rows = 4;
+  stepsArea.value = existing?.steps?.length ? existing.steps.join("
+") : prefillStepsText;
+
+  const actions = el("div", "row-gap");
+  const saveBtn = el("button", "btn primary", isReview ? "Save Imported Recipe" : "Save Recipe");
+  saveBtn.type = "submit";
+  actions.appendChild(saveBtn);
+
+  form.append(
+    titleLabel,
+    titleInput,
+    servLabel,
+    servInput,
+    ingHeader,
+    ingContainer,
+    addIngBtn,
+    stepsLabel,
+    stepsArea,
+    actions
+  );
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ingredients = [];
+    for (const row of ingContainer.querySelectorAll(".ingredient-edit-row")) {
+      const [nIn, qIn, uSel] = row.querySelectorAll("input, select");
+      const name = nIn.value.trim();
+      if (!name) continue;
+      const unit = uSel.value;
+      ingredients.push({
+        name,
+        nameKey: makeNameKey(name),
+        unit,
+        quantity: unit === "taste" ? 0 : Math.max(0, Number(qIn.value) || 0),
+        estimated: row.dataset.estimated === "1"
+      });
+    }
+
+    const steps = stepsArea.value
+      .split("
+")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const rec = {
+      ...(existing?.id ? { id: existing.id } : {}),
+      title: titleInput.value.trim(),
+      baseServings: Math.max(1, Number(servInput.value) || 1),
+      ingredients,
+      steps,
+      sourceUrl: existing?.sourceUrl || ""
+    };
+
+    await putItem("recipes", rec);
+    closeModal();
+    showToast("Recipe saved");
+    await refreshData();
+  });
+
+  openModal(isReview ? "Review Imported Recipe" : existing?.id ? "Edit Recipe" : "Manual Recipe", form);
+}
+
+function openAiImportModal() {
+  const wrap = el("div");
+  const note = el(
+    "p",
+    "muted-text small",
+    "Paste recipe text or a recipe URL. If AI import fails or no key is set, the manual form opens with your text kept."
+  );
+  const input = el("textarea", "input-field");
+  input.rows = 6;
+  input.placeholder = "Paste recipe text or https://... URL";
+  input.style.marginTop = "10px";
+
+  const status = el("p", "muted-text small");
+  status.style.marginTop = "8px";
+
+  const actions = el("div", "row-gap");
+  const runBtn = el("button", "btn primary", "Import with Gemini");
+  runBtn.type = "button";
+  runBtn.addEventListener("click", async () => {
+    const raw = input.value.trim();
+    if (!raw) return;
+    const apiKey = await getSetting("geminiKey", "");
+    const model = await getSetting("geminiModel", "");
+    if (!apiKey || !model) {
+      openRecipeForm(null, raw, false);
+      showToast("No API key/model set — opened manual form");
+      return;
+    }
+
+    runBtn.disabled = true;
+    status.textContent = "Calling Gemini...";
+    try {
+      const pantryNames = state.pantry.map((p) => p.name);
+      const parsed = await importRecipeWithAI({
+        apiKey,
+        model,
+        inputText: raw,
+        pantryNames
+      });
+      openRecipeForm(parsed, "", true);
+    } catch (err) {
+      openRecipeForm(null, raw, false);
+      showToast(err.message || "AI failed — opened manual form");
+    }
+  });
+
+  actions.appendChild(runBtn);
+  wrap.append(note, input, status, actions);
+  openModal("AI Recipe Import", wrap);
+}
+
+// ---------------- COOK ----------------
+function renderCook() {
+  const isPlanned = state.cookView === "planned";
+  document.getElementById("cook-pill-indicator").style.transform = isPlanned
+    ? "translateX(0%)"
+    : "translateX(100%)";
+
+  document.querySelectorAll(".segmented-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cookView === state.cookView);
+  });
+
+  const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
+  const entries = state.plan.filter((p) => p.status === state.cookView);
+
+  const container = document.getElementById("cook-list");
+  container.replaceChildren();
+
+  if (entries.length === 0) {
+    container.appendChild(
+      el("div", "empty-state", isPlanned ? "No dishes planned yet." : "No cooked dishes yet.")
+    );
+    return;
+  }
+
+  for (const p of entries) {
+    const r = recipeMap.get(p.recipeId);
+    if (!r) continue;
+    const card = el("div", "card");
+    const row = el("div", "list-row");
+    const left = el("div");
+    left.appendChild(el("div", "card-title", r.title));
+    if (isPlanned) {
+      left.appendChild(el("div", "muted-text small", `Base: ${r.baseServings} servings`));
+    } else {
+      const when = p.cookedAt ? new Date(p.cookedAt).toLocaleString() : "";
+      left.appendChild(el("div", "muted-text small", `Cooked • ${when}`));
+    }
+    row.appendChild(left);
+
+    if (isPlanned) {
+      const stepper = el("div", "stepper");
+      const minus = el("button", "", "−");
+      minus.type = "button";
+      minus.addEventListener("click", async () => {
+        if (p.servings > 1) {
+          await putItem("plan", { ...p, servings: p.servings - 1 });
+          await refreshData();
+        }
+      });
+      const val = el("span", "", String(p.servings));
+      const plus = el("button", "", "+");
+      plus.type = "button";
+      plus.addEventListener("click", async () => {
+        await putItem("plan", { ...p, servings: p.servings + 1 });
+        await refreshData();
+      });
+      stepper.append(minus, val, plus);
+      row.appendChild(stepper);
+    }
+
+    card.appendChild(row);
+
+    const actions = el("div", "row-gap");
+    if (isPlanned) {
+      const cookedBtn = el("button", "btn primary small", "Mark Cooked");
+      cookedBtn.type = "button";
+      cookedBtn.addEventListener("click", async () => {
+        const res = await markPlanCooked(p.id, computeCookDeductions);
+        if (res.ok) {
+          showToast("Pantry stock deducted");
+          await refreshData();
+        }
+      });
+
+      const removeBtn = el("button", "btn secondary small", "Remove");
+      removeBtn.type = "button";
+      removeBtn.addEventListener("click", async () => {
+        await deleteItem("plan", p.id);
+        showToast("Removed from plan");
+        await refreshData();
+      });
+
+      actions.append(cookedBtn, removeBtn);
+    } else {
+      const undoBtn = el("button", "btn secondary small", "Undo");
+      undoBtn.type = "button";
+      undoBtn.addEventListener("click", async () => {
+        await undoPlanCooked(p.id);
+        showToast("Stock restored");
+        await refreshData();
+      });
+      actions.appendChild(undoBtn);
+    }
+
+    card.appendChild(actions);
+    container.appendChild(card);
+  }
+}
+
+// ---------------- GROCERIES ----------------
+function renderGroceries() {
+  const { missingItems, grouped, tasteItems } = calculateGroceries(
+    state.pantry,
+    state.recipes,
+    state.plan
+  );
+
+  document.getElementById("kpi-grocery-missing").textContent = String(missingItems.length);
+  document.getElementById("kpi-grocery-taste").textContent = String(tasteItems.length);
+
+  const list = document.getElementById("groceries-list");
+  list.replaceChildren();
+
+  if (missingItems.length === 0) {
+    list.appendChild(el("div", "empty-state", "Nothing missing for your planned dishes."));
+  } else {
+    for (const [cat, items] of grouped.entries()) {
+      const card = el("div", "card");
+      card.appendChild(el("div", "group-header", cat));
+      for (const item of items) {
+        const row = el("div", "list-row");
+        const left = el("div");
+        left.appendChild(el("div", "", item.name));
+        left.appendChild(
+          el("div", "muted-text small", `Need ${Math.ceil(item.need)} ${item.unit} • Have ${item.stock} ${item.unit}`)
+        );
+        row.appendChild(left);
+
+        const right = el("div", "row-gap");
+        right.style.marginTop = "0";
+        right.style.alignItems = "center";
+        right.appendChild(el("span", "qty-badge", `${item.missing} ${item.unit}`));
+        const boughtBtn = el("button", "btn primary small", "Bought");
+        boughtBtn.type = "button";
+        boughtBtn.addEventListener("click", () => openBoughtPrompt(item));
+        right.appendChild(boughtBtn);
+
+        row.appendChild(right);
+        card.appendChild(row);
+      }
+      list.appendChild(card);
+    }
+  }
+
+  const tasteWrap = document.getElementById("groceries-taste");
+  tasteWrap.replaceChildren();
+  if (tasteItems.length > 0) {
+    const card = el("div", "card");
+    card.style.marginTop = "12px";
+    card.appendChild(el("div", "group-header", "Check you have these (to taste)"));
+    for (const t of tasteItems) {
+      card.appendChild(el("div", "list-row", t.name));
+    }
+    tasteWrap.appendChild(card);
+  }
+}
+
+function openBoughtPrompt(item) {
+  const form = el("form");
+  const label = el("label", "field-label", `Amount bought for ${item.name} (${item.unit})`);
+  const input = el("input", "input-field");
+  input.type = "number";
+  input.min = "0";
+  input.step = "any";
+  input.required = true;
+  input.value = String(item.missing);
+
+  const btn = el("button", "btn primary", "Add to Pantry");
+  btn.type = "submit";
+  btn.style.marginTop = "12px";
+
+  form.append(label, input, btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await addToPantryStock({
+      name: item.name,
+      nameKey: item.nameKey,
+      unit: item.unit,
+      amount: Number(input.value),
+      category: item.category
+    });
+    closeModal();
+    showToast(`Added ${input.value} ${item.unit} to pantry`);
+    await refreshData();
+  });
+
+  openModal("Mark Bought", form);
+}
+
+function formatGroceryText() {
+  const { missingItems, grouped, tasteItems } = calculateGroceries(
+    state.pantry,
+    state.recipes,
+    state.plan
+  );
+  if (missingItems.length === 0 && tasteItems.length === 0) return "Grocery list is empty.";
+  const lines = ["Pantry Grocery List:"];
+  for (const [cat, items] of grouped.entries()) {
+    lines.push(`
+${cat}`);
+    for (const i of items) lines.push(`- ${i.name}: ${i.missing} ${i.unit}`);
+  }
+  if (tasteItems.length > 0) {
+    lines.push("
+Check you have these (to taste):");
+    for (const t of tasteItems) lines.push(`- ${t.name}`);
+  }
+  return lines.join("
+");
+}
+
+// ---------------- SETTINGS ----------------
+async function renderSettingsMeta() {
+  const key = await getSetting("geminiKey", "");
+  const model = await getSetting("geminiModel", "");
+  const lastBackupAt = await getSetting("lastBackupAt", "");
+
+  const keyInput = document.getElementById("setting-gemini-key");
+  if (!keyInput.value && key) keyInput.value = key;
+
+  const modelSel = document.getElementById("setting-gemini-model");
+  if (model && !Array.from(modelSel.options).some((o) => o.value === model)) {
+    const opt = el("option", "", model);
+    opt.value = model;
+    opt.selected = true;
+    modelSel.appendChild(opt);
+  }
+
+  const label = document.getElementById("last-backup-label");
+  const banner = document.getElementById("backup-reminder-banner");
+  if (lastBackupAt) {
+    const days = Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 86400000);
+    label.textContent = `Last backup: ${new Date(lastBackupAt).toLocaleDateString()} (${days}d ago)`;
+    if (days > 30) {
+      banner.textContent = `Your last backup was ${days} days ago. Consider exporting a new backup.`;
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  } else {
+    label.textContent = "No backup recorded yet.";
+    banner.classList.add("hidden");
+  }
+}
+
+// ---------------- INIT ----------------
+function bindEvents() {
+  document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
+  document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  document.getElementById("modal-backdrop").addEventListener("click", (e) => {
+    if (e.target.id === "modal-backdrop") closeModal();
+  });
+
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById("pantry-search").addEventListener("input", (e) => {
+    state.pantrySearch = e.target.value;
+    renderPantry();
+  });
+  document.getElementById("btn-add-pantry").addEventListener("click", () => openPantryForm());
+
+  document.getElementById("btn-add-recipe").addEventListener("click", () => openRecipeForm());
+  document.getElementById("btn-ai-import").addEventListener("click", openAiImportModal);
+
+  document.querySelectorAll(".segmented-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cookView = btn.dataset.cookView;
+      renderCook();
+    });
+  });
+
+  document.getElementById("btn-copy-groceries").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(formatGroceryText());
+    showToast("Grocery list copied");
+  });
+
+  document.getElementById("btn-share-groceries").addEventListener("click", async () => {
+    const text = formatGroceryText();
+    if (navigator.share) {
+      await navigator.share({ title: "Grocery List", text });
+    } else {
+      await navigator.clipboard.writeText(text);
+      showToast("Copied to clipboard");
+    }
+  });
+
+  document.getElementById("btn-save-settings").addEventListener("click", async () => {
+    const key = document.getElementById("setting-gemini-key").value.trim();
+    const model = document.getElementById("setting-gemini-model").value;
+    await setSetting("geminiKey", key);
+    if (model) await setSetting("geminiModel", model);
+    showToast("Settings saved locally");
+  });
+
+  document.getElementById("btn-load-models").addEventListener("click", async () => {
+    const key = document.getElementById("setting-gemini-key").value.trim();
+    try {
+      const models = await listGeminiModels(key);
+      const sel = document.getElementById("setting-gemini-model");
+      sel.replaceChildren();
+      for (const m of models) {
+        const opt = el("option", "", m.displayName);
+        opt.value = m.name;
+        sel.appendChild(opt);
+      }
+      if (models[0]) await setSetting("geminiModel", models[0].name);
+      showToast(`Loaded ${models.length} models`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.getElementById("setting-gemini-model").addEventListener("change", async (e) => {
+    await setSetting("geminiModel", e.target.value);
+  });
+
+  document.getElementById("btn-export-backup").addEventListener("click", async () => {
+    const data = await exportBackupData();
+    await setSetting("lastBackupAt", data.settings.lastBackupAt);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pantry-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Backup exported (API key excluded)");
+    renderSettingsMeta();
+  });
+
+  document.getElementById("input-import-backup").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (confirm("Replace all current pantry, recipes, and plan data with this backup?")) {
+        await importBackupData(parsed);
+        showToast("Backup restored");
+        await refreshData();
+      }
+    } catch (err) {
+      showToast(err.message || "Invalid backup file");
+    }
+    e.target.value = "";
+  });
+
+  document.getElementById("btn-clear-data").addEventListener("click", async () => {
+    if (confirm("Clear all Pantry + Recipe Book data? Your Bills tracker data will NOT be touched.")) {
+      await clearAllPantryData();
+      document.getElementById("setting-gemini-key").value = "";
+      showToast("Pantry data cleared");
+      await refreshData();
+    }
+  });
+}
+
+(async function init() {
+  const savedTheme = localStorage.getItem("pantry-theme") || "day";
+  applyTheme(savedTheme);
+  bindEvents();
+  await refreshData();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+})();

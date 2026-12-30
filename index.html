@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="day">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#F7F4ED" />
+  <title>Pantry + Recipe Book</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">Pantry &amp; Kitchen Ledger</p>
+        <h1 id="page-title" class="page-title">Pantry</h1>
+      </div>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle day or night mode">Night</button>
+      </div>
+    </header>
+
+    <main id="app-main" class="app-main">
+      <!-- PANTRY TAB -->
+      <section id="tab-pantry" class="tab-panel active" data-tab="pantry">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Items in Stock</span>
+            <strong id="kpi-pantry-count" class="kpi-value">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Low / Zero</span>
+            <strong id="kpi-pantry-zero" class="kpi-value accent">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <input id="pantry-search" class="input-field" type="search" placeholder="Search pantry items..." autocomplete="off" />
+          <button id="btn-add-pantry" class="btn primary" type="button">+ Add</button>
+        </div>
+
+        <div id="pantry-category-pills" class="pill-scroll" role="tablist" aria-label="Pantry categories"></div>
+        <div id="pantry-list" class="card-stack"></div>
+      </section>
+
+      <!-- RECIPES TAB -->
+      <section id="tab-recipes" class="tab-panel" data-tab="recipes">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Saved Recipes</span>
+            <strong id="kpi-recipes-count" class="kpi-value">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Planned Dishes</span>
+            <strong id="kpi-recipes-planned" class="kpi-value accent">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button id="btn-add-recipe" class="btn primary" type="button">+ Manual Recipe</button>
+          <button id="btn-ai-import" class="btn secondary" type="button">AI Import</button>
+        </div>
+
+        <div id="recipes-list" class="card-stack"></div>
+      </section>
+
+      <!-- COOK TAB -->
+      <section id="tab-cook" class="tab-panel" data-tab="cook">
+        <div class="segmented-control" role="tablist" aria-label="Cook view">
+          <div id="cook-pill-indicator" class="segmented-pill"></div>
+          <button class="segmented-btn active" type="button" data-cook-view="planned">Planned</button>
+          <button class="segmented-btn" type="button" data-cook-view="cooked">Cooked</button>
+        </div>
+
+        <div id="cook-list" class="card-stack"></div>
+      </section>
+
+      <!-- GROCERIES TAB -->
+      <section id="tab-groceries" class="tab-panel" data-tab="groceries">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Missing Items</span>
+            <strong id="kpi-grocery-missing" class="kpi-value accent">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">To Taste Check</span>
+            <strong id="kpi-grocery-taste" class="kpi-value">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button id="btn-copy-groceries" class="btn secondary" type="button">Copy List</button>
+          <button id="btn-share-groceries" class="btn primary" type="button">Share</button>
+        </div>
+
+        <div id="groceries-list" class="card-stack"></div>
+        <div id="groceries-taste" class="card-stack"></div>
+      </section>
+
+      <!-- SETTINGS TAB -->
+      <section id="tab-settings" class="tab-panel" data-tab="settings">
+        <div id="backup-reminder-banner" class="banner hidden"></div>
+
+        <div class="card">
+          <h2 class="card-title">Gemini AI Import</h2>
+          <p class="muted-text small">Your API key is stored only on this device and excluded from backups. On the free tier, Google may use submitted text to improve its products.</p>
+          <label class="field-label" for="setting-gemini-key">Gemini API Key</label>
+          <input id="setting-gemini-key" class="input-field" type="password" placeholder="Paste API key from Google AI Studio" autocomplete="off" />
+
+          <div class="row-gap">
+            <button id="btn-load-models" class="btn secondary" type="button">Load Models</button>
+            <button id="btn-save-settings" class="btn primary" type="button">Save Key</button>
+          </div>
+
+          <label class="field-label" for="setting-gemini-model">Model</label>
+          <select id="setting-gemini-model" class="input-field">
+            <option value="">Load models with your API key first</option>
+          </select>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Backup &amp; Restore</h2>
+          <p id="last-backup-label" class="muted-text small">No backup recorded yet.</p>
+          <div class="row-gap">
+            <button id="btn-export-backup" class="btn primary" type="button">Export JSON</button>
+            <label class="btn secondary file-label" for="input-import-backup">Import JSON</label>
+            <input id="input-import-backup" type="file" accept=".json,application/json" hidden />
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Appearance</h2>
+          <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night.</p>
+          <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
+        </div>
+
+        <div class="card danger-card">
+          <h2 class="card-title">Clear Pantry Data</h2>
+          <p class="muted-text small">Only removes <code>pantry-db</code> and <code>pantry-*</code> keys on this device. Your Bills tracker data is untouched.</p>
+          <button id="btn-clear-data" class="btn danger" type="button">Clear All Pantry Data</button>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Primary">
+      <div id="nav-pill-indicator" class="nav-pill-indicator"></div>
+      <button class="nav-btn active" type="button" data-tab="pantry">Pantry</button>
+      <button class="nav-btn" type="button" data-tab="recipes">Recipes</button>
+      <button class="nav-btn" type="button" data-tab="cook">Cook</button>
+      <button class="nav-btn" type="button" data-tab="groceries">Groceries</button>
+      <button class="nav-btn" type="button" data-tab="settings">Settings</button>
+    </nav>
+  </div>
+
+  <!-- MODAL / SHEET -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-sheet" class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-title" class="card-title"></h2>
+        <button id="modal-close" class="icon-btn" type="button" aria-label="Close">Close</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- AUTOCOMPLETE DATALIST -->
+  <datalist id="ingredient-suggestions"></datalist>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
