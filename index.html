@@ -33,14 +33,23 @@
             <strong id="kpi-pantry-count" class="kpi-value">0</strong>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">Low / Zero</span>
-            <strong id="kpi-pantry-zero" class="kpi-value accent">0</strong>
+            <span class="kpi-label">Categories</span>
+            <strong id="kpi-pantry-cats" class="kpi-value accent">0</strong>
           </div>
         </div>
 
         <div class="toolbar">
           <input id="pantry-search" class="input-field" type="search" placeholder="Search pantry items..." autocomplete="off" />
+          <button id="btn-select-pantry" class="btn secondary" type="button">Select</button>
           <button id="btn-add-pantry" class="btn primary" type="button">+ Add</button>
+        </div>
+
+        <div id="pantry-bulk-bar" class="bulk-bar hidden">
+          <span id="pantry-selected-count" class="small">0 selected</span>
+          <div class="row-gap" style="margin-top: 0;">
+            <button id="btn-select-all-pantry" class="btn secondary small" type="button">Select All</button>
+            <button id="btn-delete-selected-pantry" class="btn danger small" type="button">Delete</button>
+          </div>
         </div>
 
         <div id="pantry-category-pills" class="pill-scroll" role="tablist" aria-label="Pantry categories"></div>
@@ -55,8 +64,8 @@
             <strong id="kpi-recipes-count" class="kpi-value">0</strong>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">Planned Dishes</span>
-            <strong id="kpi-recipes-planned" class="kpi-value accent">0</strong>
+            <span class="kpi-label">Ready to Cook</span>
+            <strong id="kpi-recipes-ready" class="kpi-value accent">0</strong>
           </div>
         </div>
 
@@ -65,7 +74,15 @@
           <button id="btn-ai-import" class="btn secondary" type="button">AI Import</button>
         </div>
 
-        <div id="recipes-list" class="card-stack"></div>
+        <div id="recipes-ready-section" class="section-block">
+          <div class="group-header">Ready to Cook (In Pantry)</div>
+          <div id="recipes-ready-list" class="card-stack"></div>
+        </div>
+
+        <div class="section-block" style="margin-top: 16px;">
+          <div class="group-header">All Recipes</div>
+          <div id="recipes-list" class="card-stack"></div>
+        </div>
       </section>
 
       <!-- COOK TAB -->

@@ -8,6 +8,7 @@ import {
   upsertPantryItem,
   addToPantryStock,
   deleteItem,
+  deletePantryItems,
   deleteRecipeAndPlan,
   markPlanCooked,
   undoPlanCooked,
@@ -15,7 +16,7 @@ import {
   importBackupData,
   clearAllPantryData
 } from "./db.js";
-import { calculateGroceries, computeCookDeductions } from "./logic.js";
+import { calculateGroceries, computeCookDeductions, getReadyRecipes, ceilEpsilon } from "./logic.js";
 import { listGeminiModels, importRecipeWithAI } from "./ai.js";
 
 const TAB_ORDER = ["pantry", "recipes", "cook", "groceries", "settings"];
@@ -31,6 +32,8 @@ const state = {
   tab: "pantry",
   pantryCategory: "All",
   pantrySearch: "",
+  pantrySelectMode: false,
+  selectedPantryIds: new Set(),
   cookView: "planned",
   pantry: [],
   recipes: [],
@@ -109,9 +112,9 @@ function switchTab(tab) {
 function updateSuggestions() {
   const list = document.getElementById("ingredient-suggestions");
   const names = new Set();
-  for (const p of state.pantry) names.add(p.name);
+  for (const p of state.pantry) names.add(capitalizeFirst(p.name));
   for (const r of state.recipes) {
-    for (const ing of r.ingredients || []) names.add(ing.name);
+    for (const ing of r.ingredients || []) names.add(capitalizeFirst(ing.name));
   }
   list.replaceChildren();
   for (const n of Array.from(names).sort()) {
@@ -127,9 +130,16 @@ async function refreshData() {
     getAll("recipes"),
     getAll("plan")
   ]);
-  state.pantry = pantry;
+  state.pantry = pantry.filter((p) => Number(p.quantity) > 1e-9);
   state.recipes = recipes;
   state.plan = plan;
+
+  // Prune any deleted IDs from selection set
+  const validIds = new Set(state.pantry.map((p) => p.id));
+  for (const id of Array.from(state.selectedPantryIds)) {
+    if (!validIds.has(id)) state.selectedPantryIds.delete(id);
+  }
+
   updateSuggestions();
   renderAll();
 }
@@ -143,10 +153,27 @@ function renderAll() {
 }
 
 // ---------------- PANTRY ----------------
+function getFilteredPantry() {
+  const q = state.pantrySearch.toLowerCase().trim();
+  return state.pantry.filter((item) => {
+    const catOk = state.pantryCategory === "All" || item.category === state.pantryCategory;
+    const searchOk = !q || item.name.toLowerCase().includes(q);
+    return catOk && searchOk;
+  });
+}
+
 function renderPantry() {
   document.getElementById("kpi-pantry-count").textContent = String(state.pantry.length);
-  const zeroCount = state.pantry.filter((p) => Number(p.quantity) <= 0).length;
-  document.getElementById("kpi-pantry-zero").textContent = String(zeroCount);
+  const usedCats = new Set(state.pantry.map((p) => p.category || "Other"));
+  document.getElementById("kpi-pantry-cats").textContent = String(usedCats.size);
+
+  const selectBtn = document.getElementById("btn-select-pantry");
+  selectBtn.textContent = state.pantrySelectMode ? "Done" : "Select";
+  selectBtn.className = `btn ${state.pantrySelectMode ? "primary" : "secondary"}`;
+
+  const bulkBar = document.getElementById("pantry-bulk-bar");
+  bulkBar.classList.toggle("hidden", !state.pantrySelectMode);
+  document.getElementById("pantry-selected-count").textContent = `${state.selectedPantryIds.size} selected`;
 
   const pills = document.getElementById("pantry-category-pills");
   pills.replaceChildren();
@@ -160,18 +187,12 @@ function renderPantry() {
     pills.appendChild(btn);
   }
 
-  const q = state.pantrySearch.toLowerCase().trim();
-  const filtered = state.pantry.filter((item) => {
-    const catOk = state.pantryCategory === "All" || item.category === state.pantryCategory;
-    const searchOk = !q || item.name.toLowerCase().includes(q);
-    return catOk && searchOk;
-  });
-
+  const filtered = getFilteredPantry();
   const container = document.getElementById("pantry-list");
   container.replaceChildren();
 
   if (filtered.length === 0) {
-    container.appendChild(el("div", "empty-state", "No pantry items yet. Tap + Add to stock your kitchen."));
+    container.appendChild(el("div", "empty-state", "No pantry items in stock. Tap + Add to stock your kitchen."));
     return;
   }
 
@@ -188,7 +209,21 @@ function renderPantry() {
     items.sort((a, b) => a.name.localeCompare(b.name));
     for (const item of items) {
       const row = el("div", "list-row");
-      const left = el("div");
+      const left = el("div", "row-left");
+
+      if (state.pantrySelectMode) {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "pantry-select-checkbox";
+        cb.checked = state.selectedPantryIds.has(item.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) state.selectedPantryIds.add(item.id);
+          else state.selectedPantryIds.delete(item.id);
+          document.getElementById("pantry-selected-count").textContent = `${state.selectedPantryIds.size} selected`;
+        });
+        left.appendChild(cb);
+      }
+
       left.appendChild(el("div", "", capitalizeFirst(item.name)));
       row.appendChild(left);
 
@@ -196,10 +231,13 @@ function renderPantry() {
       right.style.marginTop = "0";
       right.style.alignItems = "center";
       right.appendChild(el("span", "qty-badge", `${item.quantity} ${item.unit}`));
-      const editBtn = el("button", "btn secondary small", "Edit");
-      editBtn.type = "button";
-      editBtn.addEventListener("click", () => openPantryForm(item));
-      right.appendChild(editBtn);
+
+      if (!state.pantrySelectMode) {
+        const editBtn = el("button", "btn secondary small", "Edit");
+        editBtn.type = "button";
+        editBtn.addEventListener("click", () => openPantryForm(item));
+        right.appendChild(editBtn);
+      }
 
       row.appendChild(right);
       card.appendChild(row);
@@ -216,7 +254,7 @@ function openPantryForm(existing = null) {
   nameInput.type = "text";
   nameInput.required = true;
   nameInput.setAttribute("list", "ingredient-suggestions");
-  nameInput.value = existing ? existing.name : "";
+  nameInput.value = existing ? capitalizeFirst(existing.name) : "";
 
   const unitLabel = el("label", "field-label", "Unit");
   const unitSelect = el("select", "input-field");
@@ -227,7 +265,7 @@ function openPantryForm(existing = null) {
     unitSelect.appendChild(opt);
   }
 
-  const qtyLabel = el("label", "field-label", "Quantity");
+  const qtyLabel = el("label", "field-label", "Quantity (0 removes item)");
   const qtyInput = el("input", "input-field");
   qtyInput.type = "number";
   qtyInput.min = "0";
@@ -253,7 +291,7 @@ function openPantryForm(existing = null) {
     const delBtn = el("button", "btn danger", "Delete");
     delBtn.type = "button";
     delBtn.addEventListener("click", async () => {
-      if (confirm(`Delete "${existing.name}" from pantry?`)) {
+      if (confirm(`Delete "${capitalizeFirst(existing.name)}" from pantry?`)) {
         await deleteItem("pantry", existing.id);
         closeModal();
         showToast("Item deleted");
@@ -270,19 +308,25 @@ function openPantryForm(existing = null) {
     try {
       const res = await upsertPantryItem({
         id: existing ? existing.id : undefined,
-        name: nameInput.value,
+        name: capitalizeFirst(nameInput.value),
         unit: unitSelect.value,
         quantity: Number(qtyInput.value),
         category: catSelect.value,
         onDuplicate: async (match, addQty) =>
-          confirm(`"${match.name}" (${match.unit}) already has ${match.quantity}. Add ${addQty} to it?`)
+          confirm(`"${capitalizeFirst(match.name)}" (${match.unit}) already has ${match.quantity}. Add ${addQty} to it?`)
       });
       if (res.action === "cancelled") {
         showToast("Cancelled — existing stock kept");
         return;
       }
       closeModal();
-      showToast(res.action === "added" ? `Stock updated to ${res.quantity}` : existing ? "Pantry updated" : "Added to pantry");
+      if (res.action === "removed") {
+        showToast("Removed from pantry (0 left)");
+      } else if (res.action === "ignored") {
+        showToast("Enter a quantity above 0 to add");
+      } else {
+        showToast(res.action === "added" ? `Stock updated to ${res.quantity}` : existing ? "Pantry updated" : "Added to pantry");
+      }
       await refreshData();
     } catch (err) {
       showToast(err.message || "Could not save pantry item");
@@ -293,10 +337,74 @@ function openPantryForm(existing = null) {
 }
 
 // ---------------- RECIPES ----------------
+function createRecipeCard(r, isReady = false) {
+  const card = el("div", `card${isReady ? " ready-card" : ""}`);
+  const top = el("div", "list-row");
+  const left = el("div");
+  left.appendChild(el("div", "card-title", r.title));
+  left.appendChild(
+    el("div", "muted-text small", `Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
+  );
+  top.appendChild(left);
+  if (isReady) {
+    top.appendChild(el("span", "badge accent", "In Stock"));
+  }
+  card.appendChild(top);
+
+  const actions = el("div", "row-gap");
+  const viewBtn = el("button", "btn secondary small", "View Steps");
+  viewBtn.type = "button";
+  viewBtn.addEventListener("click", () => openRecipeViewer(r));
+
+  const cookBtn = el("button", "btn primary small", "+ Plan to Cook");
+  cookBtn.type = "button";
+  cookBtn.addEventListener("click", async () => {
+    await putItem("plan", {
+      recipeId: r.id,
+      servings: r.baseServings || 1,
+      status: "planned",
+      cookedAt: null,
+      deducted: []
+    });
+    showToast(`Added "${r.title}" to Cook`);
+    await refreshData();
+  });
+
+  const editBtn = el("button", "btn secondary small", "Edit");
+  editBtn.type = "button";
+  editBtn.addEventListener("click", () => openRecipeForm(r));
+
+  const delBtn = el("button", "btn danger small", "Delete");
+  delBtn.type = "button";
+  delBtn.addEventListener("click", async () => {
+    if (confirm(`Delete "${r.title}" and remove its planned entries?`)) {
+      await deleteRecipeAndPlan(r.id);
+      showToast("Recipe deleted");
+      await refreshData();
+    }
+  });
+
+  actions.append(viewBtn, cookBtn, editBtn, delBtn);
+  card.appendChild(actions);
+  return card;
+}
+
 function renderRecipes() {
   document.getElementById("kpi-recipes-count").textContent = String(state.recipes.length);
-  const plannedCount = state.plan.filter((p) => p.status === "planned").length;
-  document.getElementById("kpi-recipes-planned").textContent = String(plannedCount);
+  const readyRecipes = getReadyRecipes(state.pantry, state.recipes);
+  document.getElementById("kpi-recipes-ready").textContent = String(readyRecipes.length);
+
+  const readyList = document.getElementById("recipes-ready-list");
+  readyList.replaceChildren();
+  if (readyRecipes.length === 0) {
+    readyList.appendChild(
+      el("div", "empty-state", "No recipes have all ingredients in stock right now.")
+    );
+  } else {
+    for (const r of readyRecipes) {
+      readyList.appendChild(createRecipeCard(r, true));
+    }
+  }
 
   const container = document.getElementById("recipes-list");
   container.replaceChildren();
@@ -307,55 +415,9 @@ function renderRecipes() {
   }
 
   for (const r of state.recipes) {
-    const card = el("div", "card");
-    const top = el("div", "list-row");
-    const left = el("div");
-    left.appendChild(el("div", "card-title", r.title));
-    left.appendChild(
-      el("div", "muted-text small", `Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
-    );
-    top.appendChild(left);
-    card.appendChild(top);
-
-    const actions = el("div", "row-gap");
-    const viewBtn = el("button", "btn secondary small", "View Steps");
-    viewBtn.type = "button";
-    viewBtn.addEventListener("click", () => openRecipeViewer(r));
-
-    const cookBtn = el("button", "btn primary small", "+ Plan to Cook");
-    cookBtn.type = "button";
-    cookBtn.addEventListener("click", async () => {
-      await putItem("plan", {
-        recipeId: r.id,
-        servings: r.baseServings || 1,
-        status: "planned",
-        cookedAt: null,
-        deducted: []
-      });
-      showToast(`Added "${r.title}" to Cook`);
-      await refreshData();
-    });
-
-    const editBtn = el("button", "btn secondary small", "Edit");
-    editBtn.type = "button";
-    editBtn.addEventListener("click", () => openRecipeForm(r));
-
-    const delBtn = el("button", "btn danger small", "Delete");
-    delBtn.type = "button";
-    delBtn.addEventListener("click", async () => {
-      if (confirm(`Delete "${r.title}" and remove its planned entries?`)) {
-        await deleteRecipeAndPlan(r.id);
-        showToast("Recipe deleted");
-        await refreshData();
-      }
-    });
-
-    actions.append(viewBtn, cookBtn, editBtn, delBtn);
-    card.appendChild(actions);
-    container.appendChild(card);
+    container.appendChild(createRecipeCard(r, false));
   }
 }
-
 
 function openRecipeViewer(recipe, targetServings = null) {
   const wrap = el("div");
@@ -366,7 +428,6 @@ function openRecipeViewer(recipe, targetServings = null) {
   const meta = el("p", "muted-text small", `Base: ${baseServings} servings • Viewing: ${servings} servings`);
   wrap.appendChild(meta);
 
-  // Mode toggle: Checklist vs Step-by-Step
   const modeBar = el("div", "row-gap");
   const checklistBtn = el("button", "btn primary small", "Checklist");
   checklistBtn.type = "button";
@@ -375,7 +436,6 @@ function openRecipeViewer(recipe, targetServings = null) {
   modeBar.append(checklistBtn, focusBtn);
   wrap.appendChild(modeBar);
 
-  // Ingredients section
   const ingCard = el("div", "card");
   ingCard.style.marginTop = "12px";
   ingCard.appendChild(el("div", "group-header", "Ingredients"));
@@ -385,7 +445,7 @@ function openRecipeViewer(recipe, targetServings = null) {
     if (ing.unit === "taste") {
       row.appendChild(el("span", "qty-badge", "to taste"));
     } else {
-      const qty = Math.ceil(((Number(ing.quantity) || 0) * scale) - 1e-9);
+      const qty = ceilEpsilon((Number(ing.quantity) || 0) * scale);
       row.appendChild(el("span", "qty-badge", `${qty} ${ing.unit}`));
     }
     ingCard.appendChild(row);
@@ -493,10 +553,11 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   servInput.required = true;
   servInput.value = existing ? String(existing.baseServings || 1) : "2";
 
-  const ingHeader = el("label", "field-label", "Ingredients (g, pc, or to taste)");
+  const ingHeader = el("label", "field-label", "Ingredients (g, pc, or to taste) & Category");
   const ingContainer = el("div");
 
-  function addIngRow(ing = { name: "", unit: "g", quantity: 0, estimated: false }) {
+  function addIngRow(ing = { name: "", unit: "g", quantity: 0, category: "Other", estimated: false }) {
+    const wrapper = el("div", "ingredient-cat-row");
     const row = el("div", "ingredient-edit-row");
     const nIn = el("input", "input-field");
     nIn.placeholder = "Name";
@@ -520,14 +581,27 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
 
     const rmBtn = el("button", "icon-btn", "×");
     rmBtn.type = "button";
-    rmBtn.addEventListener("click", () => row.remove());
+    rmBtn.addEventListener("click", () => wrapper.remove());
 
     row.append(nIn, qIn, uSel, rmBtn);
-    row.dataset.estimated = ing.estimated ? "1" : "0";
-    ingContainer.appendChild(row);
+
+    const cSel = el("select", "input-field");
+    cSel.className = "input-field ing-category-select";
+    for (const c of CATEGORIES) {
+      const o = el("option", "", c);
+      o.value = c;
+      if ((ing.category || "Other") === c) o.selected = true;
+      cSel.appendChild(o);
+    }
+
+    wrapper.dataset.estimated = ing.estimated ? "1" : "0";
+    wrapper.append(row, cSel);
+    ingContainer.appendChild(wrapper);
   }
 
-  const initialIngs = existing?.ingredients?.length ? existing.ingredients : [{ name: "", unit: "g", quantity: "" }];
+  const initialIngs = existing?.ingredients?.length
+    ? existing.ingredients
+    : [{ name: "", unit: "g", quantity: "", category: "Other" }];
   initialIngs.forEach(addIngRow);
 
   const addIngBtn = el("button", "btn secondary small", "+ Add Ingredient");
@@ -560,9 +634,10 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const ingredients = [];
-    for (const row of ingContainer.querySelectorAll(".ingredient-edit-row")) {
-      const [nIn, qIn, uSel] = row.querySelectorAll("input, select");
-      const name = nIn.value.trim();
+    for (const wrap of ingContainer.querySelectorAll(".ingredient-cat-row")) {
+      const [nIn, qIn, uSel] = wrap.querySelectorAll(".ingredient-edit-row input, .ingredient-edit-row select");
+      const cSel = wrap.querySelector(".ing-category-select");
+      const name = capitalizeFirst(nIn.value);
       if (!name) continue;
       const unit = uSel.value;
       ingredients.push({
@@ -570,7 +645,8 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
         nameKey: makeNameKey(name),
         unit,
         quantity: unit === "taste" ? 0 : Math.max(0, Number(qIn.value) || 0),
-        estimated: row.dataset.estimated === "1"
+        category: CATEGORIES.includes(cSel?.value) ? cSel.value : "Other",
+        estimated: wrap.dataset.estimated === "1"
       });
     }
 
@@ -777,7 +853,7 @@ function renderGroceries() {
         const left = el("div");
         left.appendChild(el("div", "", capitalizeFirst(item.name)));
         left.appendChild(
-          el("div", "muted-text small", `Need ${Math.ceil(item.need)} ${item.unit} • Have ${item.stock} ${item.unit}`)
+          el("div", "muted-text small", `Need ${item.need} ${item.unit} • Have ${item.stock} ${item.unit}`)
         );
         row.appendChild(left);
 
@@ -812,7 +888,7 @@ function renderGroceries() {
 
 function openBoughtPrompt(item) {
   const form = el("form");
-  const label = el("label", "field-label", `Amount bought for ${item.name} (${item.unit})`);
+  const label = el("label", "field-label", `Amount bought for ${capitalizeFirst(item.name)} (${item.unit})`);
   const input = el("input", "input-field");
   input.type = "number";
   input.min = "0";
@@ -828,7 +904,7 @@ function openBoughtPrompt(item) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     await addToPantryStock({
-      name: item.name,
+      name: capitalizeFirst(item.name),
       nameKey: item.nameKey,
       unit: item.unit,
       amount: Number(input.value),
@@ -852,11 +928,11 @@ function formatGroceryText() {
   const lines = ["Pantry Grocery List:"];
   for (const [cat, items] of grouped.entries()) {
     lines.push(`\n${cat}`);
-    for (const i of items) lines.push(`- ${i.name}: ${i.missing} ${i.unit}`);
+    for (const i of items) lines.push(`- ${capitalizeFirst(i.name)}: ${i.missing} ${i.unit}`);
   }
   if (tasteItems.length > 0) {
     lines.push("\nCheck you have these (to taste):");
-    for (const t of tasteItems) lines.push(`- ${t.name}`);
+    for (const t of tasteItems) lines.push(`- ${capitalizeFirst(t.name)}`);
   }
   return lines.join("\n");
 }
@@ -913,6 +989,35 @@ function bindEvents() {
     renderPantry();
   });
   document.getElementById("btn-add-pantry").addEventListener("click", () => openPantryForm());
+
+  document.getElementById("btn-select-pantry").addEventListener("click", () => {
+    state.pantrySelectMode = !state.pantrySelectMode;
+    if (!state.pantrySelectMode) state.selectedPantryIds.clear();
+    renderPantry();
+  });
+
+  document.getElementById("btn-select-all-pantry").addEventListener("click", () => {
+    const filtered = getFilteredPantry();
+    const allSelected = filtered.length > 0 && filtered.every((i) => state.selectedPantryIds.has(i.id));
+    if (allSelected) {
+      filtered.forEach((i) => state.selectedPantryIds.delete(i.id));
+    } else {
+      filtered.forEach((i) => state.selectedPantryIds.add(i.id));
+    }
+    renderPantry();
+  });
+
+  document.getElementById("btn-delete-selected-pantry").addEventListener("click", async () => {
+    const count = state.selectedPantryIds.size;
+    if (count === 0) return;
+    if (confirm(`Delete ${count} selected item${count > 1 ? "s" : ""} from pantry?`)) {
+      await deletePantryItems(Array.from(state.selectedPantryIds));
+      state.selectedPantryIds.clear();
+      state.pantrySelectMode = false;
+      showToast(`Deleted ${count} item${count > 1 ? "s" : ""}`);
+      await refreshData();
+    }
+  });
 
   document.getElementById("btn-add-recipe").addEventListener("click", () => openRecipeForm());
   document.getElementById("btn-ai-import").addEventListener("click", openAiImportModal);

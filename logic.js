@@ -45,8 +45,19 @@ export function calculateGroceries(pantryItems, recipes, planEntries) {
 
       const unit = ing.unit === "pc" ? "pc" : "g";
       const key = `${nameKey}||${unit}`;
-      const prev = needMap.get(key) || { name: ing.name, nameKey, unit, need: 0 };
-      prev.need += (Number(ing.quantity) || 0) * scale;
+      const prev = needMap.get(key) || {
+        name: ing.name,
+        nameKey,
+        unit,
+        need: 0,
+        category: ing.category || "Other"
+      };
+      // Match cook deduction rounding: ceilEpsilon per recipe serving scale
+      const scaledNeed = ceilEpsilon((Number(ing.quantity) || 0) * scale);
+      prev.need += scaledNeed;
+      if (prev.category === "Other" && ing.category && ing.category !== "Other") {
+        prev.category = ing.category;
+      }
       needMap.set(key, prev);
     }
   }
@@ -64,7 +75,7 @@ export function calculateGroceries(pantryItems, recipes, planEntries) {
         need: ceilEpsilon(req.need),
         stock: stockQty,
         missing: ceilEpsilon(rawMissing),
-        category: stockInfo?.category || "Other"
+        category: stockInfo?.category || req.category || "Other"
       });
     }
   }
@@ -86,6 +97,26 @@ export function calculateGroceries(pantryItems, recipes, planEntries) {
   };
 }
 
+export function getReadyRecipes(pantryItems, recipes) {
+  const stockMap = new Map();
+  for (const item of pantryItems) {
+    stockMap.set(`${item.nameKey}||${item.unit}`, Number(item.quantity) || 0);
+  }
+
+  return recipes.filter((recipe) => {
+    const nonTaste = (recipe.ingredients || []).filter((ing) => ing.unit !== "taste");
+    if (nonTaste.length === 0) return false;
+    return nonTaste.every((ing) => {
+      const nameKey = ing.nameKey || makeNameKey(ing.name);
+      const unit = ing.unit === "pc" ? "pc" : "g";
+      const need = ceilEpsilon(Number(ing.quantity) || 0);
+      if (need <= 0) return true;
+      const have = stockMap.get(`${nameKey}||${unit}`) || 0;
+      return have + 1e-9 >= need;
+    });
+  });
+}
+
 export function computeCookDeductions(pantryItems, recipe, servings) {
   const baseServings = Math.max(1, Number(recipe.baseServings) || 1);
   const scale = (Number(servings) || 0) / baseServings;
@@ -98,7 +129,8 @@ export function computeCookDeductions(pantryItems, recipe, servings) {
     if (ing.unit === "taste") continue;
     const nameKey = ing.nameKey || makeNameKey(ing.name);
     const unit = ing.unit === "pc" ? "pc" : "g";
-    const needed = (Number(ing.quantity) || 0) * scale;
+    // Use ceilEpsilon so what is shown as "Need X" and bought as "X" deducts exactly X (leaving 0)
+    const needed = ceilEpsilon((Number(ing.quantity) || 0) * scale);
     if (needed <= 0) continue;
 
     const idx = indexMap.get(`${nameKey}||${unit}`);
@@ -107,12 +139,15 @@ export function computeCookDeductions(pantryItems, recipe, servings) {
     const item = updatedPantry[idx];
     const current = Number(item.quantity) || 0;
     const actualDeduct = Math.min(current, needed);
-    item.quantity = Math.max(0, Math.round((current - actualDeduct) * 100) / 100);
+    const remaining = Math.round((current - actualDeduct) * 100) / 100;
+    item.quantity = remaining <= 1e-9 ? 0 : remaining;
 
     if (actualDeduct > 0) {
       deducted.push({
+        name: item.name,
         nameKey,
         unit,
+        category: item.category || "Other",
         quantity: Math.round(actualDeduct * 100) / 100
       });
     }

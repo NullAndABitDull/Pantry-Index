@@ -87,6 +87,17 @@ export async function deleteItem(storeName, id) {
   await txDone(tx);
 }
 
+export async function deletePantryItems(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const db = await openDB();
+  const tx = db.transaction("pantry", "readwrite");
+  const store = tx.objectStore("pantry");
+  for (const id of ids) {
+    store.delete(id);
+  }
+  await txDone(tx);
+}
+
 export async function getSetting(key, fallback = "") {
   const rec = await getById("settings", key);
   return rec ? rec.value : fallback;
@@ -137,7 +148,6 @@ export function validateBackupPayload(payload) {
   }
 }
 
-// Fix 3 & 5: Do not silently overwrite stock on add; ask on duplicate; catch edit conflicts
 export async function upsertPantryItem({ id, name, unit, quantity, category, onDuplicate }) {
   const trimmedName = String(name || "").trim();
   const nameKey = makeNameKey(trimmedName);
@@ -155,6 +165,12 @@ export async function upsertPantryItem({ id, name, unit, quantity, category, onD
       const existing = await reqPromise(store.get(id));
       if (!existing) throw new Error("Pantry item not found.");
 
+      if (cleanQty <= 1e-9) {
+        store.delete(id);
+        await txDone(tx);
+        return { action: "removed", id };
+      }
+
       const conflict = await reqPromise(index.get([nameKey, unit]));
       if (conflict && conflict.id !== id) {
         throw new Error(`"${trimmedName}" (${unit}) already exists in your pantry.`);
@@ -170,6 +186,11 @@ export async function upsertPantryItem({ id, name, unit, quantity, category, onD
       });
       await txDone(tx);
       return { action: "updated", id };
+    }
+
+    if (cleanQty <= 1e-9) {
+      tx.abort();
+      return { action: "ignored" };
     }
 
     const match = await reqPromise(index.get([nameKey, unit]));
@@ -209,6 +230,7 @@ export async function upsertPantryItem({ id, name, unit, quantity, category, onD
 
 export async function addToPantryStock({ name, nameKey, unit, amount, category = "Other" }) {
   const addQty = Math.max(0, Number(amount) || 0);
+  if (addQty <= 1e-9) return;
   const key = nameKey || makeNameKey(name);
   const db = await openDB();
   const tx = db.transaction("pantry", "readwrite");
@@ -218,7 +240,8 @@ export async function addToPantryStock({ name, nameKey, unit, amount, category =
   if (existing) {
     store.put({
       ...existing,
-      quantity: Math.round((Number(existing.quantity) + addQty) * 100) / 100
+      quantity: Math.round((Number(existing.quantity) + addQty) * 100) / 100,
+      category: existing.category !== "Other" ? existing.category : (CATEGORIES.includes(category) ? category : "Other")
     });
   } else {
     store.add({
@@ -269,7 +292,11 @@ export async function markPlanCooked(planId, computeDeductionsFn) {
   const { updatedPantry, deducted } = computeDeductionsFn(pantryItems, recipe, plan.servings);
 
   for (const item of updatedPantry) {
-    pantryStore.put(item);
+    if (Number(item.quantity) <= 1e-9) {
+      if (item.id !== undefined) pantryStore.delete(item.id);
+    } else {
+      pantryStore.put(item);
+    }
   }
 
   planStore.put({
@@ -305,12 +332,13 @@ export async function undoPlanCooked(planId) {
         quantity: Math.round((Number(match.quantity) + Number(d.quantity)) * 100) / 100
       });
     } else {
+      const displayName = d.name || (d.nameKey ? d.nameKey.charAt(0).toUpperCase() + d.nameKey.slice(1) : "Item");
       pantryStore.add({
-        name: d.nameKey,
+        name: displayName,
         nameKey: d.nameKey,
         unit: d.unit,
         quantity: Number(d.quantity),
-        category: "Other"
+        category: CATEGORIES.includes(d.category) ? d.category : "Other"
       });
     }
   }
@@ -348,7 +376,6 @@ export async function exportBackupData() {
   };
 }
 
-// Fix 2: Validate before opening transaction, abort on any error
 export async function importBackupData(payload) {
   validateBackupPayload(payload);
 
@@ -359,7 +386,11 @@ export async function importBackupData(payload) {
     tx.objectStore("recipes").clear();
     tx.objectStore("plan").clear();
 
-    for (const item of payload.pantry) tx.objectStore("pantry").put(item);
+    for (const item of payload.pantry) {
+      if (Number(item.quantity) > 1e-9) {
+        tx.objectStore("pantry").put(item);
+      }
+    }
     for (const r of payload.recipes) tx.objectStore("recipes").put(r);
     for (const p of payload.plan) tx.objectStore("plan").put(p);
 

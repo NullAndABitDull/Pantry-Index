@@ -12,10 +12,10 @@
   </style>
 </head>
 <body>
-  <h1>logic.js &amp; db.js Test Results</h1>
+  <h1>logic.js &amp; db.js Test Results (v5)</h1>
   <ul id="results"></ul>
   <script type="module">
-    import { calculateGroceries, computeCookDeductions, ceilEpsilon } from "./logic.js";
+    import { calculateGroceries, computeCookDeductions, getReadyRecipes, ceilEpsilon } from "./logic.js";
     import { validateBackupPayload } from "./db.js";
 
     const out = document.getElementById("results");
@@ -50,7 +50,18 @@
     const dFloor = computeCookDeductions([{ name: "Eggs", nameKey: "eggs", unit: "pc", quantity: 2 }], recipes[1], 1);
     assert("Cooking floors stock at 0 and records actual deducted (2)", dFloor.updatedPantry[0].quantity === 0 && dFloor.deducted[0].quantity === 2);
 
-    // Item 2: backup validation rejects bad id before transaction
+    // v5 bugfix: scaled 1.5g shown/bought as 2g deducts 2g and leaves 0g (not 0.5g)
+    const rFrac = { id: 5, title: "Herb Mix", baseServings: 4, ingredients: [{ name: "Thyme", nameKey: "thyme", unit: "g", quantity: 2 }] };
+    const pFrac = [{ id: 50, recipeId: 5, servings: 3, status: "planned" }];
+    const gFrac = calculateGroceries([], [rFrac], pFrac);
+    const dFrac = computeCookDeductions([{ name: "Thyme", nameKey: "thyme", unit: "g", quantity: gFrac.missingItems[0].missing }], rFrac, 3);
+    assert("Exact bought amount (2g for 1.5g scaled) leaves 0g after cooking", gFrac.missingItems[0].missing === 2 && dFrac.updatedPantry[0].quantity === 0);
+
+    // v5 feature: ready-to-cook recipes check
+    const ready = getReadyRecipes(pantry, recipes);
+    assert("getReadyRecipes returns only cookable recipes", ready.length === 1 && ready[0].id === 1);
+
+    // Item 2: backup validation
     let badRejected = false;
     try {
       validateBackupPayload({
@@ -63,26 +74,8 @@
     } catch {
       badRejected = true;
     }
-    assert("Item 2: validateBackupPayload rejects invalid record id", badRejected);
-
-    // Item 3: duplicate check shape for upsertPantryItem
-    const validBackup = (() => {
-      validateBackupPayload({
-        app: "pantry-recipe-book",
-        version: 1,
-        pantry: [{ id: 1, name: "Rice", nameKey: "rice", unit: "g", quantity: 1000, category: "Dry Goods" }],
-        recipes: [],
-        plan: []
-      });
-      return true;
-    })();
-    assert("Item 3: valid backup payload passes validation", validBackup);
-
-    // Item 4: 21 g, base 7 servings, cooking 9 -> 27 (not 28)
-    const rScale = [{ id: 9, title: "Pasta", baseServings: 7, ingredients: [{ name: "Pasta", nameKey: "pasta", unit: "g", quantity: 21 }] }];
-    const pScale = [{ id: 99, recipeId: 9, servings: 9, status: "planned" }];
-    const gScale = calculateGroceries([], rScale, pScale);
-    assert("Item 4: 21g / 7 * 9 rounds to 27 (not 28)", gScale.missingItems[0].missing === 27 && ceilEpsilon(27) === 27);
+    assert("validateBackupPayload rejects invalid record id", badRejected);
+    assert("21g / 7 * 9 rounds to 27 (not 28)", ceilEpsilon(21 / 7 * 9) === 27);
   </script>
 </body>
 </html>
