@@ -44,6 +44,12 @@ function el(tag, className, text) {
   return node;
 }
 
+function capitalizeFirst(str) {
+  const s = String(str || "").trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function showToast(msg) {
   const t = document.getElementById("toast");
   t.textContent = msg;
@@ -183,7 +189,7 @@ function renderPantry() {
     for (const item of items) {
       const row = el("div", "list-row");
       const left = el("div");
-      left.appendChild(el("div", "", item.name));
+      left.appendChild(el("div", "", capitalizeFirst(item.name)));
       row.appendChild(left);
 
       const right = el("div", "row-gap");
@@ -312,6 +318,10 @@ function renderRecipes() {
     card.appendChild(top);
 
     const actions = el("div", "row-gap");
+    const viewBtn = el("button", "btn secondary small", "View Steps");
+    viewBtn.type = "button";
+    viewBtn.addEventListener("click", () => openRecipeViewer(r));
+
     const cookBtn = el("button", "btn primary small", "+ Plan to Cook");
     cookBtn.type = "button";
     cookBtn.addEventListener("click", async () => {
@@ -340,10 +350,131 @@ function renderRecipes() {
       }
     });
 
-    actions.append(cookBtn, editBtn, delBtn);
+    actions.append(viewBtn, cookBtn, editBtn, delBtn);
     card.appendChild(actions);
     container.appendChild(card);
   }
+}
+
+
+function openRecipeViewer(recipe, targetServings = null) {
+  const wrap = el("div");
+  const servings = Math.max(1, Number(targetServings || recipe.baseServings || 1));
+  const baseServings = Math.max(1, Number(recipe.baseServings || 1));
+  const scale = servings / baseServings;
+
+  const meta = el("p", "muted-text small", `Base: ${baseServings} servings • Viewing: ${servings} servings`);
+  wrap.appendChild(meta);
+
+  // Mode toggle: Checklist vs Step-by-Step
+  const modeBar = el("div", "row-gap");
+  const checklistBtn = el("button", "btn primary small", "Checklist");
+  checklistBtn.type = "button";
+  const focusBtn = el("button", "btn secondary small", "Step-by-Step");
+  focusBtn.type = "button";
+  modeBar.append(checklistBtn, focusBtn);
+  wrap.appendChild(modeBar);
+
+  // Ingredients section
+  const ingCard = el("div", "card");
+  ingCard.style.marginTop = "12px";
+  ingCard.appendChild(el("div", "group-header", "Ingredients"));
+  for (const ing of recipe.ingredients || []) {
+    const row = el("div", "list-row");
+    row.appendChild(el("div", "", capitalizeFirst(ing.name)));
+    if (ing.unit === "taste") {
+      row.appendChild(el("span", "qty-badge", "to taste"));
+    } else {
+      const qty = Math.ceil(((Number(ing.quantity) || 0) * scale) - 1e-9);
+      row.appendChild(el("span", "qty-badge", `${qty} ${ing.unit}`));
+    }
+    ingCard.appendChild(row);
+  }
+  wrap.appendChild(ingCard);
+
+  const steps = Array.isArray(recipe.steps) && recipe.steps.length > 0
+    ? recipe.steps
+    : ["No steps saved for this recipe yet."];
+
+  const stepsSection = el("div");
+  stepsSection.style.marginTop = "12px";
+  wrap.appendChild(stepsSection);
+
+  const doneSet = new Set();
+  let stepIndex = 0;
+  let mode = "checklist";
+
+  function renderStepsSection() {
+    stepsSection.replaceChildren();
+    checklistBtn.className = `btn small ${mode === "checklist" ? "primary" : "secondary"}`;
+    focusBtn.className = `btn small ${mode === "focus" ? "primary" : "secondary"}`;
+
+    if (mode === "checklist") {
+      const card = el("div", "card");
+      card.appendChild(el("div", "group-header", "Steps"));
+      const ul = el("ul", "step-checklist");
+      steps.forEach((stepText, idx) => {
+        const li = el("li", `step-check-item${doneSet.has(idx) ? " done" : ""}`);
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = doneSet.has(idx);
+        cb.addEventListener("change", () => {
+          if (cb.checked) doneSet.add(idx);
+          else doneSet.delete(idx);
+          renderStepsSection();
+        });
+        const txt = el("div", "", `${idx + 1}. ${stepText}`);
+        li.append(cb, txt);
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+      stepsSection.appendChild(card);
+    } else {
+      const card = el("div", "card");
+      card.appendChild(el("div", "step-progress", `Step ${stepIndex + 1} of ${steps.length}`));
+      card.appendChild(el("div", "step-card", steps[stepIndex]));
+
+      const nav = el("div", "row-gap");
+      const prevBtn = el("button", "btn secondary", "Previous");
+      prevBtn.type = "button";
+      prevBtn.disabled = stepIndex === 0;
+      prevBtn.addEventListener("click", () => {
+        if (stepIndex > 0) {
+          stepIndex -= 1;
+          renderStepsSection();
+        }
+      });
+
+      const nextBtn = el("button", "btn primary", stepIndex === steps.length - 1 ? "Done" : "Next Step");
+      nextBtn.type = "button";
+      nextBtn.addEventListener("click", () => {
+        doneSet.add(stepIndex);
+        if (stepIndex < steps.length - 1) {
+          stepIndex += 1;
+          renderStepsSection();
+        } else {
+          showToast("Recipe steps complete");
+          closeModal();
+        }
+      });
+
+      nav.append(prevBtn, nextBtn);
+      card.appendChild(nav);
+      stepsSection.appendChild(card);
+    }
+  }
+
+  checklistBtn.addEventListener("click", () => {
+    mode = "checklist";
+    renderStepsSection();
+  });
+  focusBtn.addEventListener("click", () => {
+    mode = "focus";
+    renderStepsSection();
+  });
+
+  renderStepsSection();
+  openModal(recipe.title, wrap);
 }
 
 function openRecipeForm(existing = null, prefillStepsText = "", isReview = false) {
@@ -370,7 +501,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     const nIn = el("input", "input-field");
     nIn.placeholder = "Name";
     nIn.setAttribute("list", "ingredient-suggestions");
-    nIn.value = ing.name || "";
+    nIn.value = capitalizeFirst(ing.name || "");
 
     const qIn = el("input", "input-field");
     qIn.type = "number";
@@ -580,6 +711,11 @@ function renderCook() {
     card.appendChild(row);
 
     const actions = el("div", "row-gap");
+    const guideBtn = el("button", "btn secondary small", "Follow Steps");
+    guideBtn.type = "button";
+    guideBtn.addEventListener("click", () => openRecipeViewer(r, p.servings));
+    actions.appendChild(guideBtn);
+
     if (isPlanned) {
       const cookedBtn = el("button", "btn primary small", "Mark Cooked");
       cookedBtn.type = "button";
@@ -639,7 +775,7 @@ function renderGroceries() {
       for (const item of items) {
         const row = el("div", "list-row");
         const left = el("div");
-        left.appendChild(el("div", "", item.name));
+        left.appendChild(el("div", "", capitalizeFirst(item.name)));
         left.appendChild(
           el("div", "muted-text small", `Need ${Math.ceil(item.need)} ${item.unit} • Have ${item.stock} ${item.unit}`)
         );
@@ -668,7 +804,7 @@ function renderGroceries() {
     card.style.marginTop = "12px";
     card.appendChild(el("div", "group-header", "Check you have these (to taste)"));
     for (const t of tasteItems) {
-      card.appendChild(el("div", "list-row", t.name));
+      card.appendChild(el("div", "list-row", capitalizeFirst(t.name)));
     }
     tasteWrap.appendChild(card);
   }

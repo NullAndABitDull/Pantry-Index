@@ -107,6 +107,12 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
   return validateRecipeJson(parsed, isUrl ? trimmed : "");
 }
 
+function capitalizeFirst(str) {
+  const s = String(str || "").trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function validateRecipeJson(parsed, sourceUrl = "") {
   if (!parsed || typeof parsed !== "object" || !parsed.title) {
     throw new Error("AI output is missing a recipe title.");
@@ -116,7 +122,7 @@ export function validateRecipeJson(parsed, sourceUrl = "") {
         .map((ing) => {
           const unit = ["g", "pc", "taste"].includes(ing.unit) ? ing.unit : "g";
           return {
-            name: String(ing.name || "").trim(),
+            name: capitalizeFirst(ing.name),
             nameKey: makeNameKey(ing.name),
             unit,
             quantity: unit === "taste" ? 0 : Math.max(0, Number(ing.quantity) || 0),
