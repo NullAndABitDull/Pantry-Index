@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v2";
+const CACHE_NAME = "pantry-cache-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,7 +8,7 @@ const ASSETS = [
   "./logic.js",
   "./ai.js",
   "./manifest.json",
-  "./icons/icon.svg",
+  "./icon.svg",
   "./tests.html"
 ];
 
