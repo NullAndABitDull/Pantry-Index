@@ -17,7 +17,7 @@ import {
   clearAllPantryData
 } from "./db.js";
 import { calculateGroceries, computeCookDeductions, getReadyRecipes, ceilEpsilon } from "./logic.js";
-import { listGeminiModels, importRecipeWithAI } from "./ai.js";
+import { listGeminiModels, importRecipeWithAI, guessCategoryByName } from "./ai.js";
 
 const TAB_ORDER = ["pantry", "recipes", "cook", "groceries", "settings"];
 const TAB_TITLES = {
@@ -342,8 +342,9 @@ function createRecipeCard(r, isReady = false) {
   const top = el("div", "list-row");
   const left = el("div");
   left.appendChild(el("div", "card-title", r.title));
+  const catText = r.category ? `${r.category} • ` : "";
   left.appendChild(
-    el("div", "muted-text small", `Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
+    el("div", "muted-text small", `${catText}Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
   );
   top.appendChild(left);
   if (isReady) {
@@ -545,6 +546,18 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   titleInput.required = true;
   titleInput.value = existing ? existing.title : "";
 
+  const recCatLabel = el("label", "field-label", "Recipe Category");
+  const recCatSelect = el("select", "input-field");
+  const RECIPE_CATEGORIES = ["General", "Breakfast", "Lunch", "Dinner", "Snack", "Dessert", "Drink", "Side Dish", "Soup"];
+  const currentRecCat = existing?.category || "General";
+  if (!RECIPE_CATEGORIES.includes(currentRecCat)) RECIPE_CATEGORIES.push(currentRecCat);
+  for (const rc of RECIPE_CATEGORIES) {
+    const o = el("option", "", rc);
+    o.value = rc;
+    if (rc === currentRecCat) o.selected = true;
+    recCatSelect.appendChild(o);
+  }
+
   const servLabel = el("label", "field-label", "Base Servings");
   const servInput = el("input", "input-field");
   servInput.type = "number";
@@ -594,6 +607,13 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
       cSel.appendChild(o);
     }
 
+    nIn.addEventListener("blur", () => {
+      if (cSel.value === "Other" && nIn.value.trim()) {
+        const guessed = guessCategoryByName(nIn.value);
+        if (guessed !== "Other") cSel.value = guessed;
+      }
+    });
+
     wrapper.dataset.estimated = ing.estimated ? "1" : "0";
     wrapper.append(row, cSel);
     ingContainer.appendChild(wrapper);
@@ -621,6 +641,8 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   form.append(
     titleLabel,
     titleInput,
+    recCatLabel,
+    recCatSelect,
     servLabel,
     servInput,
     ingHeader,
@@ -658,6 +680,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     const rec = {
       ...(existing?.id ? { id: existing.id } : {}),
       title: titleInput.value.trim(),
+      category: recCatSelect.value || "General",
       baseServings: Math.max(1, Number(servInput.value) || 1),
       ingredients,
       steps,
