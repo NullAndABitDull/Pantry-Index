@@ -886,6 +886,10 @@ function renderCook() {
     const cookedBtn = el("button", "btn primary small", "Mark Cooked");
     cookedBtn.type = "button";
     cookedBtn.addEventListener("click", async () => {
+      const ok = confirm(
+        `Mark "${r.title}" as cooked? Its ingredients will be deducted from your pantry and this can’t be undone.`
+      );
+      if (!ok) return;
       const res = await markPlanCooked(p.id, computeCookDeductions);
       if (res.ok) {
         showToast("Pantry stock deducted & dish cleared");
