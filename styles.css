@@ -611,3 +611,12 @@ body {
   object-fit: contain;
   background: var(--surface-alt);
 }
+
+/* Ensure spacing between stacked cards outside .card-stack (e.g. Settings tab) */
+.tab-panel > .card {
+  margin-bottom: 14px;
+}
+
+.tab-panel > .card:last-child {
+  margin-bottom: 0;
+}
