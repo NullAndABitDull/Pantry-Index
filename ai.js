@@ -143,11 +143,8 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
     "Mark any converted or inferred amount with estimated: true.",
     `Reuse these existing pantry ingredient names whenever they match: ${JSON.stringify(pantryNames || [])}.`,
     'Return ONLY valid JSON matching: {"title": string, "category": string, "baseServings": number, "ingredients": [{"name": string, "unit": "g"|"pc"|"taste", "quantity": number, "category": string, "estimated": boolean}], "steps": [string]}',
-    isUrl ? `Recipe URL: ${trimmed}` : `Recipe text:
-${trimmed}`
-  ].join("
-
-");
+    isUrl ? `Recipe URL: ${trimmed}` : `Recipe text:\n${trimmed}`
+  ].join("\n\n");
 
   const body = {
     contents: [{ role: "user", parts: [{ text: prompt }] }]
@@ -188,8 +185,7 @@ ${trimmed}`
   const joinedText = parts
     .filter((p) => p && !p.thought && typeof p.text === "string")
     .map((p) => p.text)
-    .join("
-");
+    .join("\n");
 
   if (!joinedText) throw new Error("Empty response from Gemini.");
 
