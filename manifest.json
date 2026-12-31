@@ -3,17 +3,17 @@
   "short_name": "Pantry",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#F7F4ED",
-  "theme_color": "#10233F",
+  "background_color": "#F3F6F4",
+  "theme_color": "#F3F6F4",
   "icons": [
     {
-      "src": "./icons/icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     },
     {
-      "src": "./icons/icon-180.png",
+      "src": "./icon-180.png",
       "sizes": "180x180",
       "type": "image/png"
     }
