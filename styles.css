@@ -620,3 +620,8 @@ body {
 .tab-panel > .card:last-child {
   margin-bottom: 0;
 }
+
+/* Space between description text and standalone buttons inside cards (e.g. Appearance, Clear Pantry Data) */
+.card > p + .btn {
+  margin-top: 12px;
+}
