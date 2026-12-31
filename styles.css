@@ -625,3 +625,49 @@ body {
 .card > p + .btn {
   margin-top: 12px;
 }
+
+/* Multi-photo upload preview grid in AI Recipe Import */
+.ai-photo-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.ai-photo-thumb {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  aspect-ratio: 1 / 1;
+}
+
+.ai-photo-thumb .ai-photo-preview {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  object-fit: cover;
+  display: block;
+}
+
+.ai-photo-rm {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(11, 20, 36, 0.78);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

@@ -126,13 +126,16 @@ function extractJsonObject(text) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-export async function importRecipeWithAI({ apiKey, model, inputText, imageData, pantryNames }) {
+export async function importRecipeWithAI({ apiKey, model, inputText, imageData, imageDataList, pantryNames }) {
   if (!apiKey || !model) {
     throw new Error("Please configure your Gemini API key and model in Settings.");
   }
 
   const trimmed = String(inputText || "").trim();
-  const hasImage = Boolean(imageData && imageData.data && imageData.mimeType);
+  const images = Array.isArray(imageDataList) && imageDataList.length > 0
+    ? imageDataList.filter((img) => img && img.data && img.mimeType)
+    : (imageData && imageData.data && imageData.mimeType ? [imageData] : []);
+  const hasImage = images.length > 0;
   const isUrl = !hasImage && isLikelyUrl(trimmed);
 
   const promptParts = [
@@ -147,7 +150,11 @@ export async function importRecipeWithAI({ apiKey, model, inputText, imageData, 
   ];
 
   if (hasImage) {
-    promptParts.push("Read the recipe from the attached photo/screenshot.");
+    promptParts.push(
+      images.length > 1
+        ? `Read and combine the single recipe across all ${images.length} attached photos/screenshots.`
+        : "Read the recipe from the attached photo/screenshot."
+    );
     if (trimmed) promptParts.push(`Additional notes:\n${trimmed}`);
   } else {
     promptParts.push(isUrl ? `Recipe URL: ${trimmed}` : `Recipe text:\n${trimmed}`);
@@ -155,12 +162,14 @@ export async function importRecipeWithAI({ apiKey, model, inputText, imageData, 
 
   const userParts = [{ text: promptParts.join("\n\n") }];
   if (hasImage) {
-    userParts.push({
-      inline_data: {
-        mime_type: imageData.mimeType,
-        data: imageData.data
-      }
-    });
+    for (const img of images) {
+      userParts.push({
+        inline_data: {
+          mime_type: img.mimeType,
+          data: img.data
+        }
+      });
+    }
   }
 
   const body = {

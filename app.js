@@ -713,50 +713,73 @@ function openAiImportModal() {
     "Upload a recipe photo/screenshot, paste recipe text, or enter a URL. If AI import fails or no key is set, the manual form opens with your text kept."
   );
 
-  const photoLabel = el("label", "field-label", "Upload Recipe Photo / Screenshot (optional)");
+  const photoLabel = el("label", "field-label", "Upload Recipe Photos / Screenshots (optional, multiple allowed)");
   const photoInput = document.createElement("input");
   photoInput.type = "file";
   photoInput.accept = "image/*";
+  photoInput.multiple = true;
   photoInput.className = "input-field";
 
   const previewWrap = el("div", "ai-photo-preview-wrap hidden");
-  const previewImg = document.createElement("img");
-  previewImg.className = "ai-photo-preview";
-  previewImg.alt = "Recipe preview";
-  const clearPhotoBtn = el("button", "btn secondary small", "Remove Photo");
+  const previewGrid = el("div", "ai-photo-preview-grid");
+  const clearPhotoBtn = el("button", "btn secondary small", "Clear All Photos");
   clearPhotoBtn.type = "button";
-  previewWrap.append(previewImg, clearPhotoBtn);
+  previewWrap.append(previewGrid, clearPhotoBtn);
 
-  let selectedImageData = null;
+  let selectedImages = [];
 
-  photoInput.addEventListener("change", () => {
-    const file = photoInput.files?.[0];
-    if (!file) {
-      selectedImageData = null;
+  function renderPhotoPreviews() {
+    previewGrid.replaceChildren();
+    if (selectedImages.length === 0) {
       previewWrap.classList.add("hidden");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || "");
-      const commaIdx = result.indexOf(",");
-      if (commaIdx !== -1) {
-        selectedImageData = {
-          mimeType: file.type || "image/jpeg",
-          data: result.slice(commaIdx + 1)
-        };
-        previewImg.src = result;
-        previewWrap.classList.remove("hidden");
-      }
-    };
-    reader.readAsDataURL(file);
+    previewWrap.classList.remove("hidden");
+    selectedImages.forEach((img, idx) => {
+      const item = el("div", "ai-photo-thumb");
+      const previewImg = document.createElement("img");
+      previewImg.className = "ai-photo-preview";
+      previewImg.src = img.dataUrl;
+      previewImg.alt = `Recipe preview ${idx + 1}`;
+      const rmBtn = el("button", "ai-photo-rm", "×");
+      rmBtn.type = "button";
+      rmBtn.setAttribute("aria-label", `Remove photo ${idx + 1}`);
+      rmBtn.addEventListener("click", () => {
+        selectedImages.splice(idx, 1);
+        renderPhotoPreviews();
+      });
+      item.append(previewImg, rmBtn);
+      previewGrid.appendChild(item);
+    });
+  }
+
+  photoInput.addEventListener("change", () => {
+    const files = Array.from(photoInput.files || []);
+    if (files.length === 0) return;
+    files.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const commaIdx = result.indexOf(",");
+        if (commaIdx !== -1) {
+          selectedImages.push({
+            mimeType: file.type || "image/jpeg",
+            data: result.slice(commaIdx + 1),
+            dataUrl: result
+          });
+          renderPhotoPreviews();
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    // Reset input so user can pick additional photos if needed
+    photoInput.value = "";
   });
 
   clearPhotoBtn.addEventListener("click", () => {
     photoInput.value = "";
-    selectedImageData = null;
-    previewWrap.classList.add("hidden");
-    previewImg.removeAttribute("src");
+    selectedImages = [];
+    renderPhotoPreviews();
   });
 
   const textLabel = el("label", "field-label", "Recipe Text, URL, or Notes");
@@ -772,8 +795,8 @@ function openAiImportModal() {
   runBtn.type = "button";
   runBtn.addEventListener("click", async () => {
     const raw = input.value.trim();
-    if (!raw && !selectedImageData) {
-      showToast("Upload a photo or enter recipe text/URL");
+    if (!raw && selectedImages.length === 0) {
+      showToast("Upload at least one photo or enter recipe text/URL");
       return;
     }
     const apiKey = await getSetting("geminiKey", "");
@@ -785,14 +808,18 @@ function openAiImportModal() {
     }
 
     runBtn.disabled = true;
-    status.textContent = selectedImageData ? "Analyzing photo with Gemini..." : "Calling Gemini...";
+    status.textContent = selectedImages.length > 1
+      ? `Analyzing ${selectedImages.length} photos with Gemini...`
+      : selectedImages.length === 1
+        ? "Analyzing photo with Gemini..."
+        : "Calling Gemini...";
     try {
       const pantryNames = state.pantry.map((p) => p.name);
       const parsed = await importRecipeWithAI({
         apiKey,
         model,
         inputText: raw,
-        imageData: selectedImageData,
+        imageDataList: selectedImages.map(({ mimeType, data }) => ({ mimeType, data })),
         pantryNames
       });
       openRecipeForm(parsed, "", true);
