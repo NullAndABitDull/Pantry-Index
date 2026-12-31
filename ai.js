@@ -74,18 +74,15 @@ export function guessCategoryByName(name) {
 export function normalizeCategory(rawCategory, ingredientName = "") {
   const raw = String(rawCategory || "").trim().toLowerCase();
   if (raw) {
-    // Exact case-insensitive match first
     const exact = CATEGORIES.find((c) => c.toLowerCase() === raw);
     if (exact) return exact;
 
-    // Fuzzy/synonym mapping for common AI variations
     if (/(dairy|egg|milk|cheese|butter)/.test(raw)) return "Dairy & Eggs";
     if (/(produce|veg|vegetable|fruit|herb|fresh)/.test(raw)) return "Produce";
     if (/(protein|meat|poultry|seafood|fish|chicken|beef|pork|tofu)/.test(raw)) return "Protein";
     if (/(condiment|spice|season|sauce|oil|vinegar|pantry staple)/.test(raw)) return "Condiments";
     if (/(dry|grain|pasta|noodle|rice|flour|bak|bread|cereal|legume|bean|nut)/.test(raw)) return "Dry Goods";
   }
-  // Fallback: infer from ingredient name
   return guessCategoryByName(ingredientName);
 }
 
@@ -142,12 +139,15 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
     "Convert solid and liquid quantities to grams (unit: 'g') and countable items to pieces (unit: 'pc'). No cups, tbsp, or tsp.",
     "For salt/pepper/oil to taste without a clear measure, use unit: 'taste' and quantity: 0.",
     `For EVERY ingredient, set "category" to EXACTLY one of these strings: ${JSON.stringify(CATEGORIES)}.`,
-    "Also include a short recipe-level category string in "category" (e.g., Breakfast, Lunch, Dinner, Snack, Dessert, Drink, Side Dish, Soup).",
+    'Also include a short recipe-level category string in "category" (e.g., Breakfast, Lunch, Dinner, Snack, Dessert, Drink, Side Dish, Soup).',
     "Mark any converted or inferred amount with estimated: true.",
     `Reuse these existing pantry ingredient names whenever they match: ${JSON.stringify(pantryNames || [])}.`,
     'Return ONLY valid JSON matching: {"title": string, "category": string, "baseServings": number, "ingredients": [{"name": string, "unit": "g"|"pc"|"taste", "quantity": number, "category": string, "estimated": boolean}], "steps": [string]}',
-    isUrl ? `Recipe URL: ${trimmed}` : `Recipe text:\n${trimmed}`
-  ].join("\n\n");
+    isUrl ? `Recipe URL: ${trimmed}` : `Recipe text:
+${trimmed}`
+  ].join("
+
+");
 
   const body = {
     contents: [{ role: "user", parts: [{ text: prompt }] }]
@@ -188,7 +188,8 @@ export async function importRecipeWithAI({ apiKey, model, inputText, pantryNames
   const joinedText = parts
     .filter((p) => p && !p.thought && typeof p.text === "string")
     .map((p) => p.text)
-    .join("\n");
+    .join("
+");
 
   if (!joinedText) throw new Error("Empty response from Gemini.");
 
