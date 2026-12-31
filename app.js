@@ -33,6 +33,7 @@ const state = {
   pantrySearch: "",
   pantrySelectMode: false,
   selectedPantryIds: new Set(),
+  recipeType: "food",
   pantry: [],
   recipes: [],
   plan: []
@@ -386,16 +387,28 @@ function createRecipeCard(r, isReady = false) {
   return card;
 }
 
+function isDrinkRecipe(recipe) {
+  return String(recipe?.category || "").trim().toLowerCase() === "drink";
+}
+
 function renderRecipes() {
-  document.getElementById("kpi-recipes-count").textContent = String(state.recipes.length);
-  const readyRecipes = getReadyRecipes(state.pantry, state.recipes);
+  const isDrinks = state.recipeType === "drinks";
+  const pill = document.getElementById("recipe-type-pill");
+  if (pill) pill.style.transform = isDrinks ? "translateX(100%)" : "translateX(0%)";
+  document.querySelectorAll("[data-recipe-type]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.recipeType === state.recipeType);
+  });
+
+  const filteredRecipes = state.recipes.filter((r) => isDrinks ? isDrinkRecipe(r) : !isDrinkRecipe(r));
+  document.getElementById("kpi-recipes-count").textContent = String(filteredRecipes.length);
+  const readyRecipes = getReadyRecipes(state.pantry, filteredRecipes);
   document.getElementById("kpi-recipes-ready").textContent = String(readyRecipes.length);
 
   const readyList = document.getElementById("recipes-ready-list");
   readyList.replaceChildren();
   if (readyRecipes.length === 0) {
     readyList.appendChild(
-      el("div", "empty-state", "No recipes have all ingredients in stock right now.")
+      el("div", "empty-state", isDrinks ? "No drinks have all ingredients in stock right now." : "No food recipes have all ingredients in stock right now.")
     );
   } else {
     for (const r of readyRecipes) {
@@ -406,12 +419,12 @@ function renderRecipes() {
   const container = document.getElementById("recipes-list");
   container.replaceChildren();
 
-  if (state.recipes.length === 0) {
-    container.appendChild(el("div", "empty-state", "No recipes saved yet. Add one manually or use AI Import."));
+  if (filteredRecipes.length === 0) {
+    container.appendChild(el("div", "empty-state", isDrinks ? "No drinks saved yet. Add one manually or use AI Import." : "No food recipes saved yet. Add one manually or use AI Import."));
     return;
   }
 
-  for (const r of state.recipes) {
+  for (const r of filteredRecipes) {
     container.appendChild(createRecipeCard(r, false));
   }
 }
@@ -697,12 +710,59 @@ function openAiImportModal() {
   const note = el(
     "p",
     "muted-text small",
-    "Paste recipe text or a recipe URL. If AI import fails or no key is set, the manual form opens with your text kept."
+    "Upload a recipe photo/screenshot, paste recipe text, or enter a URL. If AI import fails or no key is set, the manual form opens with your text kept."
   );
+
+  const photoLabel = el("label", "field-label", "Upload Recipe Photo / Screenshot (optional)");
+  const photoInput = document.createElement("input");
+  photoInput.type = "file";
+  photoInput.accept = "image/*";
+  photoInput.className = "input-field";
+
+  const previewWrap = el("div", "ai-photo-preview-wrap hidden");
+  const previewImg = document.createElement("img");
+  previewImg.className = "ai-photo-preview";
+  previewImg.alt = "Recipe preview";
+  const clearPhotoBtn = el("button", "btn secondary small", "Remove Photo");
+  clearPhotoBtn.type = "button";
+  previewWrap.append(previewImg, clearPhotoBtn);
+
+  let selectedImageData = null;
+
+  photoInput.addEventListener("change", () => {
+    const file = photoInput.files?.[0];
+    if (!file) {
+      selectedImageData = null;
+      previewWrap.classList.add("hidden");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const commaIdx = result.indexOf(",");
+      if (commaIdx !== -1) {
+        selectedImageData = {
+          mimeType: file.type || "image/jpeg",
+          data: result.slice(commaIdx + 1)
+        };
+        previewImg.src = result;
+        previewWrap.classList.remove("hidden");
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+
+  clearPhotoBtn.addEventListener("click", () => {
+    photoInput.value = "";
+    selectedImageData = null;
+    previewWrap.classList.add("hidden");
+    previewImg.removeAttribute("src");
+  });
+
+  const textLabel = el("label", "field-label", "Recipe Text, URL, or Notes");
   const input = el("textarea", "input-field");
-  input.rows = 6;
-  input.placeholder = "Paste recipe text or https://... URL";
-  input.style.marginTop = "10px";
+  input.rows = 5;
+  input.placeholder = "Paste recipe text, https://... URL, or notes for the photo";
 
   const status = el("p", "muted-text small");
   status.style.marginTop = "8px";
@@ -712,7 +772,10 @@ function openAiImportModal() {
   runBtn.type = "button";
   runBtn.addEventListener("click", async () => {
     const raw = input.value.trim();
-    if (!raw) return;
+    if (!raw && !selectedImageData) {
+      showToast("Upload a photo or enter recipe text/URL");
+      return;
+    }
     const apiKey = await getSetting("geminiKey", "");
     const model = await getSetting("geminiModel", "");
     if (!apiKey || !model) {
@@ -722,13 +785,14 @@ function openAiImportModal() {
     }
 
     runBtn.disabled = true;
-    status.textContent = "Calling Gemini...";
+    status.textContent = selectedImageData ? "Analyzing photo with Gemini..." : "Calling Gemini...";
     try {
       const pantryNames = state.pantry.map((p) => p.name);
       const parsed = await importRecipeWithAI({
         apiKey,
         model,
         inputText: raw,
+        imageData: selectedImageData,
         pantryNames
       });
       openRecipeForm(parsed, "", true);
@@ -739,7 +803,7 @@ function openAiImportModal() {
   });
 
   actions.appendChild(runBtn);
-  wrap.append(note, input, status, actions);
+  wrap.append(note, photoLabel, photoInput, previewWrap, textLabel, input, status, actions);
   openModal("AI Recipe Import", wrap);
 }
 
@@ -1009,6 +1073,13 @@ function bindEvents() {
 
   document.getElementById("btn-add-recipe").addEventListener("click", () => openRecipeForm());
   document.getElementById("btn-ai-import").addEventListener("click", openAiImportModal);
+
+  document.querySelectorAll("[data-recipe-type]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.recipeType = btn.dataset.recipeType;
+      renderRecipes();
+    });
+  });
 
   document.getElementById("btn-copy-groceries").addEventListener("click", async () => {
     await navigator.clipboard.writeText(formatGroceryText());
