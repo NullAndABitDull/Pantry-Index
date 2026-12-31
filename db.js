@@ -299,59 +299,10 @@ export async function markPlanCooked(planId, computeDeductionsFn) {
     }
   }
 
-  planStore.put({
-    ...plan,
-    status: "cooked",
-    cookedAt: new Date().toISOString(),
-    deducted
-  });
+  planStore.delete(planId);
 
   await txDone(tx);
   return { ok: true, deducted };
-}
-
-export async function undoPlanCooked(planId) {
-  const db = await openDB();
-  const tx = db.transaction(["plan", "pantry"], "readwrite");
-  const planStore = tx.objectStore("plan");
-  const pantryStore = tx.objectStore("pantry");
-
-  const plan = await reqPromise(planStore.get(planId));
-  if (!plan || plan.status !== "cooked") {
-    await txDone(tx);
-    return { ok: false };
-  }
-
-  const idx = pantryStore.index("nameKey_unit");
-  for (const d of plan.deducted || []) {
-    if (!d.quantity || d.quantity <= 0) continue;
-    const match = await reqPromise(idx.get([d.nameKey, d.unit]));
-    if (match) {
-      pantryStore.put({
-        ...match,
-        quantity: Math.round((Number(match.quantity) + Number(d.quantity)) * 100) / 100
-      });
-    } else {
-      const displayName = d.name || (d.nameKey ? d.nameKey.charAt(0).toUpperCase() + d.nameKey.slice(1) : "Item");
-      pantryStore.add({
-        name: displayName,
-        nameKey: d.nameKey,
-        unit: d.unit,
-        quantity: Number(d.quantity),
-        category: CATEGORIES.includes(d.category) ? d.category : "Other"
-      });
-    }
-  }
-
-  planStore.put({
-    ...plan,
-    status: "planned",
-    cookedAt: null,
-    deducted: []
-  });
-
-  await txDone(tx);
-  return { ok: true };
 }
 
 export async function exportBackupData() {
@@ -392,13 +343,18 @@ export async function importBackupData(payload) {
       }
     }
     for (const r of payload.recipes) tx.objectStore("recipes").put(r);
-    for (const p of payload.plan) tx.objectStore("plan").put(p);
+    let skippedCooked = 0;
+    for (const p of payload.plan) {
+      if (p.status === "planned") tx.objectStore("plan").put(p);
+      else if (p.status === "cooked") skippedCooked += 1;
+    }
 
     if (payload.settings?.geminiModel) {
       tx.objectStore("settings").put({ key: "geminiModel", value: payload.settings.geminiModel });
     }
     tx.objectStore("settings").put({ key: "lastBackupAt", value: new Date().toISOString() });
     await txDone(tx);
+    return { skippedCooked };
   } catch (err) {
     try { tx.abort(); } catch {}
     throw err;

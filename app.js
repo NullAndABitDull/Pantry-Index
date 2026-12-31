@@ -11,7 +11,6 @@ import {
   deletePantryItems,
   deleteRecipeAndPlan,
   markPlanCooked,
-  undoPlanCooked,
   exportBackupData,
   importBackupData,
   clearAllPantryData
@@ -34,7 +33,6 @@ const state = {
   pantrySearch: "",
   pantrySelectMode: false,
   selectedPantryIds: new Set(),
-  cookView: "planned",
   pantry: [],
   recipes: [],
   plan: []
@@ -363,9 +361,7 @@ function createRecipeCard(r, isReady = false) {
     await putItem("plan", {
       recipeId: r.id,
       servings: r.baseServings || 1,
-      status: "planned",
-      cookedAt: null,
-      deducted: []
+      status: "planned"
     });
     showToast(`Added "${r.title}" to Cook`);
     await refreshData();
@@ -749,25 +745,14 @@ function openAiImportModal() {
 
 // ---------------- COOK ----------------
 function renderCook() {
-  const isPlanned = state.cookView === "planned";
-  document.getElementById("cook-pill-indicator").style.transform = isPlanned
-    ? "translateX(0%)"
-    : "translateX(100%)";
-
-  document.querySelectorAll(".segmented-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.cookView === state.cookView);
-  });
-
   const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
-  const entries = state.plan.filter((p) => p.status === state.cookView);
+  const entries = state.plan.filter((p) => p.status === "planned");
 
   const container = document.getElementById("cook-list");
   container.replaceChildren();
 
   if (entries.length === 0) {
-    container.appendChild(
-      el("div", "empty-state", isPlanned ? "No dishes planned yet." : "No cooked dishes yet.")
-    );
+    container.appendChild(el("div", "empty-state", "No dishes planned yet."));
     return;
   }
 
@@ -778,34 +763,27 @@ function renderCook() {
     const row = el("div", "list-row");
     const left = el("div");
     left.appendChild(el("div", "card-title", r.title));
-    if (isPlanned) {
-      left.appendChild(el("div", "muted-text small", `Base: ${r.baseServings} servings`));
-    } else {
-      const when = p.cookedAt ? new Date(p.cookedAt).toLocaleString() : "";
-      left.appendChild(el("div", "muted-text small", `Cooked • ${when}`));
-    }
+    left.appendChild(el("div", "muted-text small", `Base: ${r.baseServings} servings`));
     row.appendChild(left);
 
-    if (isPlanned) {
-      const stepper = el("div", "stepper");
-      const minus = el("button", "", "−");
-      minus.type = "button";
-      minus.addEventListener("click", async () => {
-        if (p.servings > 1) {
-          await putItem("plan", { ...p, servings: p.servings - 1 });
-          await refreshData();
-        }
-      });
-      const val = el("span", "", String(p.servings));
-      const plus = el("button", "", "+");
-      plus.type = "button";
-      plus.addEventListener("click", async () => {
-        await putItem("plan", { ...p, servings: p.servings + 1 });
+    const stepper = el("div", "stepper");
+    const minus = el("button", "", "−");
+    minus.type = "button";
+    minus.addEventListener("click", async () => {
+      if (p.servings > 1) {
+        await putItem("plan", { ...p, servings: p.servings - 1 });
         await refreshData();
-      });
-      stepper.append(minus, val, plus);
-      row.appendChild(stepper);
-    }
+      }
+    });
+    const val = el("span", "", String(p.servings));
+    const plus = el("button", "", "+");
+    plus.type = "button";
+    plus.addEventListener("click", async () => {
+      await putItem("plan", { ...p, servings: p.servings + 1 });
+      await refreshData();
+    });
+    stepper.append(minus, val, plus);
+    row.appendChild(stepper);
 
     card.appendChild(row);
 
@@ -813,39 +791,26 @@ function renderCook() {
     const guideBtn = el("button", "btn secondary small", "Follow Steps");
     guideBtn.type = "button";
     guideBtn.addEventListener("click", () => openRecipeViewer(r, p.servings));
-    actions.appendChild(guideBtn);
 
-    if (isPlanned) {
-      const cookedBtn = el("button", "btn primary small", "Mark Cooked");
-      cookedBtn.type = "button";
-      cookedBtn.addEventListener("click", async () => {
-        const res = await markPlanCooked(p.id, computeCookDeductions);
-        if (res.ok) {
-          showToast("Pantry stock deducted");
-          await refreshData();
-        }
-      });
-
-      const removeBtn = el("button", "btn secondary small", "Remove");
-      removeBtn.type = "button";
-      removeBtn.addEventListener("click", async () => {
-        await deleteItem("plan", p.id);
-        showToast("Removed from plan");
+    const cookedBtn = el("button", "btn primary small", "Mark Cooked");
+    cookedBtn.type = "button";
+    cookedBtn.addEventListener("click", async () => {
+      const res = await markPlanCooked(p.id, computeCookDeductions);
+      if (res.ok) {
+        showToast("Pantry stock deducted & dish cleared");
         await refreshData();
-      });
+      }
+    });
 
-      actions.append(cookedBtn, removeBtn);
-    } else {
-      const undoBtn = el("button", "btn secondary small", "Undo");
-      undoBtn.type = "button";
-      undoBtn.addEventListener("click", async () => {
-        await undoPlanCooked(p.id);
-        showToast("Stock restored");
-        await refreshData();
-      });
-      actions.appendChild(undoBtn);
-    }
+    const removeBtn = el("button", "btn secondary small", "Remove");
+    removeBtn.type = "button";
+    removeBtn.addEventListener("click", async () => {
+      await deleteItem("plan", p.id);
+      showToast("Removed from plan");
+      await refreshData();
+    });
 
+    actions.append(guideBtn, cookedBtn, removeBtn);
     card.appendChild(actions);
     container.appendChild(card);
   }
@@ -1045,13 +1010,6 @@ function bindEvents() {
   document.getElementById("btn-add-recipe").addEventListener("click", () => openRecipeForm());
   document.getElementById("btn-ai-import").addEventListener("click", openAiImportModal);
 
-  document.querySelectorAll(".segmented-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cookView = btn.dataset.cookView;
-      renderCook();
-    });
-  });
-
   document.getElementById("btn-copy-groceries").addEventListener("click", async () => {
     await navigator.clipboard.writeText(formatGroceryText());
     showToast("Grocery list copied");
@@ -1148,8 +1106,11 @@ function bindEvents() {
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (confirm("Replace all current pantry, recipes, and plan data with this backup?")) {
-        await importBackupData(parsed);
-        showToast("Backup restored");
+        const res = await importBackupData(parsed);
+        const msg = res?.skippedCooked > 0
+          ? `Backup restored (${res.skippedCooked} old cooked entries skipped)`
+          : "Backup restored";
+        showToast(msg);
         await refreshData();
       }
     } catch (err) {
