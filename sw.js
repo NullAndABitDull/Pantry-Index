@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v18";
+const CACHE_NAME = "pantry-cache-v19";
 
 const ASSETS = [
   "./",

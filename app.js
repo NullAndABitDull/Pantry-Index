@@ -1400,7 +1400,7 @@ function bindEvents() {
   document.getElementById("btn-clear-data").addEventListener("click", async () => {
     const ok = await showConfirm({
       title: "Clear all data?",
-      message: "Clear all Pantry + Recipe Book data? Your Bills tracker data will NOT be touched.",
+      message: "Clear all Pantry + Recipe Book data? This cannot be undone.",
       confirmText: "Clear data",
       danger: true
     });
