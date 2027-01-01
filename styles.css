@@ -694,3 +694,7 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+
+.pill-scroll.compact {
+  padding: 0 0 10px;
+}

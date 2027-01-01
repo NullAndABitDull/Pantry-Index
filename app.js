@@ -34,6 +34,9 @@ const state = {
   pantrySelectMode: false,
   selectedPantryIds: new Set(),
   recipeType: "food",
+  recipeSearch: "",
+  recipeCategory: "All",
+  recipeIngredientFilter: "",
   pantry: [],
   recipes: [],
   plan: []
@@ -480,6 +483,102 @@ function isDrinkRecipe(recipe) {
   return String(recipe?.category || "").trim().toLowerCase() === "drink";
 }
 
+function matchesRecipeQuery(recipe, query) {
+  const q = String(query || "").toLowerCase().trim();
+  if (!q) return true;
+  const terms = q.split(/[\s,]+/).filter(Boolean);
+  const title = String(recipe?.title || "").toLowerCase();
+  const category = String(recipe?.category || "").toLowerCase();
+  const ingText = (recipe?.ingredients || [])
+    .map((ing) => String(ing?.name || "").toLowerCase())
+    .join(" ");
+  const haystack = `${title} ${category} ${ingText}`;
+  return terms.every((term) => haystack.includes(term));
+}
+
+function getTypeRecipes() {
+  const isDrinks = state.recipeType === "drinks";
+  return state.recipes.filter((r) => (isDrinks ? isDrinkRecipe(r) : !isDrinkRecipe(r)));
+}
+
+function getFilteredRecipes() {
+  const typeRecipes = getTypeRecipes();
+  return typeRecipes.filter((r) => {
+    const catOk = state.recipeCategory === "All" || (r.category || "General") === state.recipeCategory;
+    if (!catOk) return false;
+    if (state.recipeIngredientFilter && !matchesRecipeQuery(r, state.recipeIngredientFilter)) return false;
+    if (state.recipeSearch && !matchesRecipeQuery(r, state.recipeSearch)) return false;
+    return true;
+  });
+}
+
+function renderRecipeFilters(typeRecipes) {
+  const catPills = document.getElementById("recipe-category-pills");
+  if (catPills) {
+    catPills.replaceChildren();
+    const cats = ["All", ...Array.from(new Set(typeRecipes.map((r) => r.category || "General"))).sort()];
+    if (state.recipeCategory !== "All" && !cats.includes(state.recipeCategory)) {
+      state.recipeCategory = "All";
+    }
+    for (const cat of cats) {
+      const btn = el("button", `filter-pill${state.recipeCategory === cat ? " active" : ""}`, cat);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        state.recipeCategory = cat;
+        renderRecipes();
+      });
+      catPills.appendChild(btn);
+    }
+  }
+
+  const ingPills = document.getElementById("recipe-ingredient-pills");
+  if (ingPills) {
+    ingPills.replaceChildren();
+    const counts = new Map();
+    for (const r of typeRecipes) {
+      const seenInRecipe = new Set();
+      for (const ing of r.ingredients || []) {
+        const raw = String(ing?.name || "").trim().toLowerCase();
+        if (!raw) continue;
+        // Take last/main word or full normalized name for concise chips
+        const tokens = raw.split(/[^a-z]+/).filter((t) => t.length >= 3);
+        const key = tokens[tokens.length - 1] || raw;
+        if (!seenInRecipe.has(key)) {
+          seenInRecipe.add(key);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      }
+    }
+    const topIngs = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8)
+      .map(([name]) => name);
+
+    if (topIngs.length > 0) {
+      ingPills.classList.remove("hidden");
+      ingPills.classList.add("compact");
+      for (const ingName of topIngs) {
+        const active = state.recipeIngredientFilter === ingName;
+        const btn = el("button", `filter-pill${active ? " active" : ""}`, capitalizeFirst(ingName));
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          state.recipeIngredientFilter = active ? "" : ingName;
+          renderRecipes();
+        });
+        ingPills.appendChild(btn);
+      }
+    } else {
+      ingPills.classList.add("hidden");
+    }
+  }
+
+  const hasFilter = Boolean(
+    state.recipeSearch.trim() || state.recipeCategory !== "All" || state.recipeIngredientFilter
+  );
+  const clearBtn = document.getElementById("btn-clear-recipe-filters");
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasFilter);
+}
+
 function renderRecipes() {
   const isDrinks = state.recipeType === "drinks";
   const pill = document.getElementById("recipe-type-pill");
@@ -488,7 +587,10 @@ function renderRecipes() {
     b.classList.toggle("active", b.dataset.recipeType === state.recipeType);
   });
 
-  const filteredRecipes = state.recipes.filter((r) => isDrinks ? isDrinkRecipe(r) : !isDrinkRecipe(r));
+  const typeRecipes = getTypeRecipes();
+  renderRecipeFilters(typeRecipes);
+
+  const filteredRecipes = getFilteredRecipes();
   document.getElementById("kpi-recipes-count").textContent = String(filteredRecipes.length);
   const readyRecipes = getReadyRecipes(state.pantry, filteredRecipes);
   document.getElementById("kpi-recipes-ready").textContent = String(readyRecipes.length);
@@ -497,7 +599,7 @@ function renderRecipes() {
   readyList.replaceChildren();
   if (readyRecipes.length === 0) {
     readyList.appendChild(
-      el("div", "empty-state", isDrinks ? "No drinks have all ingredients in stock right now." : "No food recipes have all ingredients in stock right now.")
+      el("div", "empty-state", isDrinks ? "No matching drinks have all ingredients in stock right now." : "No matching food recipes have all ingredients in stock right now.")
     );
   } else {
     for (const r of readyRecipes) {
@@ -509,7 +611,15 @@ function renderRecipes() {
   container.replaceChildren();
 
   if (filteredRecipes.length === 0) {
-    container.appendChild(el("div", "empty-state", isDrinks ? "No drinks saved yet. Add one manually or use AI Import." : "No food recipes saved yet. Add one manually or use AI Import."));
+    const hasFilter = Boolean(
+      state.recipeSearch.trim() || state.recipeCategory !== "All" || state.recipeIngredientFilter
+    );
+    const emptyMsg = hasFilter
+      ? "No recipes match your current filter."
+      : isDrinks
+        ? "No drinks saved yet. Add one manually or use AI Import."
+        : "No food recipes saved yet. Add one manually or use AI Import.";
+    container.appendChild(el("div", "empty-state", emptyMsg));
     return;
   }
 
@@ -1278,8 +1388,24 @@ function bindEvents() {
   document.querySelectorAll("[data-recipe-type]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.recipeType = btn.dataset.recipeType;
+      state.recipeCategory = "All";
+      state.recipeIngredientFilter = "";
       renderRecipes();
     });
+  });
+
+  document.getElementById("recipe-search").addEventListener("input", (e) => {
+    state.recipeSearch = e.target.value;
+    renderRecipes();
+  });
+
+  document.getElementById("btn-clear-recipe-filters").addEventListener("click", () => {
+    state.recipeSearch = "";
+    state.recipeCategory = "All";
+    state.recipeIngredientFilter = "";
+    const searchEl = document.getElementById("recipe-search");
+    if (searchEl) searchEl.value = "";
+    renderRecipes();
   });
 
   document.getElementById("btn-copy-groceries").addEventListener("click", async () => {

@@ -77,6 +77,14 @@
           <button class="segmented-btn" type="button" data-recipe-type="drinks">Drinks</button>
         </div>
 
+        <div class="toolbar">
+          <input id="recipe-search" class="input-field" type="search" placeholder="Filter by title or ingredient (e.g. chicken, mango)..." autocomplete="off" />
+          <button id="btn-clear-recipe-filters" class="btn secondary hidden" type="button">Clear</button>
+        </div>
+
+        <div id="recipe-category-pills" class="pill-scroll" role="tablist" aria-label="Recipe categories"></div>
+        <div id="recipe-ingredient-pills" class="pill-scroll" role="label" aria-label="Quick ingredient filters"></div>
+
         <div id="recipes-ready-section" class="section-block">
           <div class="group-header">Ready to Cook (In Pantry)</div>
           <div id="recipes-ready-list" class="card-stack"></div>
