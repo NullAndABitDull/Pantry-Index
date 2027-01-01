@@ -27,6 +27,27 @@ const TAB_TITLES = {
   settings: "Settings"
 };
 
+const WALKTHROUGH_STEPS = [
+  {
+    title: "Stock your shelf.",
+    text: "Add what you already have.",
+    have: 0,
+    need: 10
+  },
+  {
+    title: "Save a recipe.",
+    text: "Type it, or paste it for AI import.",
+    have: 5,
+    need: 10
+  },
+  {
+    title: "Get your list.",
+    text: "Pick dishes and see only what’s missing.",
+    have: 10,
+    need: 10
+  }
+];
+
 const state = {
   tab: "pantry",
   pantryCategory: "All",
@@ -36,7 +57,8 @@ const state = {
   recipeType: "food",
   pantry: [],
   recipes: [],
-  plan: []
+  plan: [],
+  walkthroughStep: 0
 };
 
 function el(tag, className, text) {
@@ -60,19 +82,115 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => t.classList.add("hidden"), 2400);
 }
 
-// Theme management (prefixed key: pantry-theme)
-function applyTheme(theme) {
+// The jar: inline SVG 32x44px (lid, rounded body, fill)
+function createJarSvg(have, need) {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const ratio = need > 0 ? Math.min(Math.max(Number(have) || 0, 0) / Number(need), 1) : 0;
+  const bodyTop = 10;
+  const bodyHeight = 30;
+  const fillHeight = Math.max(0, Math.round(ratio * bodyHeight * 100) / 100);
+  const fillY = Math.round((bodyTop + bodyHeight - fillHeight) * 100) / 100;
+
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 32 44");
+  svg.setAttribute("class", "jar-svg");
+  svg.setAttribute("aria-hidden", "true");
+
+  const clipId = `jar-clip-${Math.random().toString(36).slice(2, 9)}`;
+  const defs = document.createElementNS(SVG_NS, "defs");
+  const clip = document.createElementNS(SVG_NS, "clipPath");
+  clip.setAttribute("id", clipId);
+  const clipRect = document.createElementNS(SVG_NS, "rect");
+  clipRect.setAttribute("x", "5");
+  clipRect.setAttribute("y", String(bodyTop));
+  clipRect.setAttribute("width", "22");
+  clipRect.setAttribute("height", String(bodyHeight));
+  clipRect.setAttribute("rx", "6");
+  clip.appendChild(clipRect);
+  defs.appendChild(clip);
+  svg.appendChild(defs);
+
+  // Jar lid
+  const lid = document.createElementNS(SVG_NS, "rect");
+  lid.setAttribute("x", "8");
+  lid.setAttribute("y", "2");
+  lid.setAttribute("width", "16");
+  lid.setAttribute("height", "5");
+  lid.setAttribute("rx", "2");
+  lid.setAttribute("fill", "var(--muted)");
+  svg.appendChild(lid);
+
+  // Jar glass body
+  const body = document.createElementNS(SVG_NS, "rect");
+  body.setAttribute("x", "5");
+  body.setAttribute("y", String(bodyTop));
+  body.setAttribute("width", "22");
+  body.setAttribute("height", String(bodyHeight));
+  body.setAttribute("rx", "6");
+  body.setAttribute("fill", "var(--glass)");
+  body.setAttribute("stroke", "var(--muted)");
+  body.setAttribute("stroke-width", "1.5");
+  svg.appendChild(body);
+
+  // Jar contents fill
+  if (fillHeight > 0) {
+    const fill = document.createElementNS(SVG_NS, "rect");
+    fill.setAttribute("class", "jar-fill");
+    fill.setAttribute("x", "5");
+    fill.setAttribute("y", String(fillY));
+    fill.setAttribute("width", "22");
+    fill.setAttribute("height", String(fillHeight));
+    fill.setAttribute("clip-path", `url(#${clipId})`);
+    svg.appendChild(fill);
+  }
+
+  return svg;
+}
+
+// Theme management: follow phone setting until user taps Day/Night button
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+function getEffectiveTheme() {
+  const saved = localStorage.getItem("pantry-theme");
+  if (saved === "day" || saved === "night") return saved;
+  return darkQuery && darkQuery.matches ? "night" : "day";
+}
+
+function updateThemeUI(effective) {
+  const btn = document.getElementById("theme-toggle");
+  if (btn) btn.textContent = effective === "night" ? "Day" : "Night";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", effective === "night" ? "#101A16" : "#F3F6F4");
+}
+
+function applyTheme(theme, persist = true) {
   const t = theme === "night" ? "night" : "day";
   document.documentElement.setAttribute("data-theme", t);
-  localStorage.setItem("pantry-theme", t);
-  document.getElementById("theme-toggle").textContent = t === "night" ? "Day" : "Night";
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", t === "night" ? "#0B1424" : "#F7F4ED");
+  if (persist) localStorage.setItem("pantry-theme", t);
+  updateThemeUI(t);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem("pantry-theme");
+  if (saved === "day" || saved === "night") {
+    document.documentElement.setAttribute("data-theme", saved);
+    updateThemeUI(saved);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+    updateThemeUI(getEffectiveTheme());
+  }
+  if (darkQuery && darkQuery.addEventListener) {
+    darkQuery.addEventListener("change", () => {
+      if (!localStorage.getItem("pantry-theme")) {
+        updateThemeUI(getEffectiveTheme());
+      }
+    });
+  }
 }
 
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute("data-theme");
-  applyTheme(cur === "night" ? "day" : "night");
+  const cur = getEffectiveTheme();
+  applyTheme(cur === "night" ? "day" : "night", true);
 }
 
 // Modal sheet
@@ -90,7 +208,69 @@ function closeModal() {
   document.getElementById("modal-body").replaceChildren();
 }
 
-// Tab switching with gliding pill indicator
+// Walkthrough sheet
+function renderWalkthroughStep() {
+  const step = WALKTHROUGH_STEPS[state.walkthroughStep];
+  document.getElementById("walkthrough-step-label").textContent = `Step ${state.walkthroughStep + 1} of ${WALKTHROUGH_STEPS.length}`;
+  document.getElementById("walkthrough-title").textContent = step.title;
+  document.getElementById("walkthrough-text").textContent = step.text;
+  const jarWrap = document.getElementById("walkthrough-jar");
+  jarWrap.replaceChildren(createJarSvg(step.have, step.need));
+
+  const backBtn = document.getElementById("walkthrough-back");
+  backBtn.disabled = state.walkthroughStep === 0;
+  backBtn.style.visibility = state.walkthroughStep === 0 ? "hidden" : "visible";
+
+  const nextBtn = document.getElementById("walkthrough-next");
+  nextBtn.textContent = state.walkthroughStep === WALKTHROUGH_STEPS.length - 1 ? "Start" : "Next";
+}
+
+let walkthroughReturnFocusEl = null;
+
+function readWalkthroughDone() {
+  try {
+    return localStorage.getItem("pantry-walkthrough-done") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeWalkthroughDone() {
+  try {
+    localStorage.setItem("pantry-walkthrough-done", "1");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getWalkthroughFocusable() {
+  const sheet = document.querySelector("#walkthrough-backdrop .modal-sheet");
+  if (!sheet) return [];
+  return Array.from(
+    sheet.querySelectorAll('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+  ).filter((node) => node.offsetParent !== null && getComputedStyle(node).visibility !== "hidden");
+}
+
+function openWalkthrough() {
+  walkthroughReturnFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  state.walkthroughStep = 0;
+  renderWalkthroughStep();
+  const backdrop = document.getElementById("walkthrough-backdrop");
+  backdrop.classList.remove("hidden");
+  const focusables = getWalkthroughFocusable();
+  if (focusables.length > 0) focusables[0].focus();
+}
+
+function closeWalkthrough() {
+  writeWalkthroughDone();
+  document.getElementById("walkthrough-backdrop").classList.add("hidden");
+  if (walkthroughReturnFocusEl && walkthroughReturnFocusEl.isConnected) {
+    walkthroughReturnFocusEl.focus();
+  }
+  walkthroughReturnFocusEl = null;
+}
+
+// Tab switching
 function switchTab(tab) {
   if (!TAB_ORDER.includes(tab)) return;
   state.tab = tab;
@@ -102,9 +282,6 @@ function switchTab(tab) {
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
-
-  const idx = TAB_ORDER.indexOf(tab);
-  document.getElementById("nav-pill-indicator").style.transform = `translateX(${idx * 100}%)`;
   renderAll();
 }
 
@@ -123,6 +300,29 @@ function updateSuggestions() {
   }
 }
 
+function computePlannedNeedMap() {
+  const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
+  const needMap = new Map();
+  for (const entry of state.plan) {
+    if (entry.status !== "planned") continue;
+    const recipe = recipeMap.get(entry.recipeId);
+    if (!recipe) continue;
+    const baseServings = Math.max(1, Number(recipe.baseServings) || 1);
+    const scale = (Number(entry.servings) || 0) / baseServings;
+    if (scale <= 0) continue;
+    for (const ing of recipe.ingredients || []) {
+      if (ing.unit === "taste") continue;
+      const nameKey = ing.nameKey || makeNameKey(ing.name);
+      if (!nameKey) continue;
+      const unit = ing.unit === "pc" ? "pc" : "g";
+      const key = `${nameKey}||${unit}`;
+      const scaled = ceilEpsilon((Number(ing.quantity) || 0) * scale);
+      needMap.set(key, (needMap.get(key) || 0) + scaled);
+    }
+  }
+  return needMap;
+}
+
 async function refreshData() {
   const [pantry, recipes, plan] = await Promise.all([
     getAll("pantry"),
@@ -133,7 +333,6 @@ async function refreshData() {
   state.recipes = recipes;
   state.plan = plan;
 
-  // Prune any deleted IDs from selection set
   const validIds = new Set(state.pantry.map((p) => p.id));
   for (const id of Array.from(state.selectedPantryIds)) {
     if (!validIds.has(id)) state.selectedPantryIds.delete(id);
@@ -151,6 +350,18 @@ function renderAll() {
   renderSettingsMeta();
 }
 
+function createEmptyState(message, buttonLabel, onClick) {
+  const box = el("div", "empty-state");
+  box.appendChild(el("p", "", message));
+  if (buttonLabel && onClick) {
+    const btn = el("button", "btn primary", buttonLabel);
+    btn.type = "button";
+    btn.addEventListener("click", onClick);
+    box.appendChild(btn);
+  }
+  return box;
+}
+
 // ---------------- PANTRY ----------------
 function getFilteredPantry() {
   const q = state.pantrySearch.toLowerCase().trim();
@@ -159,28 +370,6 @@ function getFilteredPantry() {
     const searchOk = !q || item.name.toLowerCase().includes(q);
     return catOk && searchOk;
   });
-}
-
-function createJarSvg(have, need) {
-  const NS = "http://www.w3.org/2000/svg";
-  const ratio = need > 0 ? Math.min(Math.max(Number(have) || 0, 0) / need, 1) : 0;
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 32 44");
-  svg.setAttribute("class", "jar-svg");
-  svg.setAttribute("aria-hidden", "true");
-  const rect = (cls, x, y, width, height, rx) => {
-    const r = document.createElementNS(NS, "rect");
-    for (const [k, v] of Object.entries({ class: cls, x, y, width, height, rx })) r.setAttribute(k, v);
-    svg.appendChild(r);
-  };
-  rect("jar-lid", 8, 2, 16, 5, 2);
-  rect("jar-glass", 5, 10, 22, 30, 6);
-  if (ratio > 0) {
-    const h = Math.max(3, 30 * ratio);
-    rect("jar-fill", 5, 40 - h, 22, h, Math.min(6, h / 2));
-  }
-  rect("jar-outline", 5, 10, 22, 30, 6);
-  return svg;
 }
 
 function renderPantry() {
@@ -208,20 +397,23 @@ function renderPantry() {
     pills.appendChild(btn);
   }
 
-  // Amounts needed by planned dishes (empty stock, so every need is listed)
-  const needs = new Map(
-    calculateGroceries([], state.recipes, state.plan).missingItems.map((i) => [`${i.nameKey}||${i.unit}`, i.need])
-  );
-
   const filtered = getFilteredPantry();
   const container = document.getElementById("pantry-list");
   container.replaceChildren();
 
-  if (filtered.length === 0) {
-    container.appendChild(el("div", "empty-state", "No pantry items in stock. Tap + Add to stock your kitchen."));
+  if (state.pantry.length === 0) {
+    container.appendChild(
+      createEmptyState("Your shelf is empty. Add what you have at home.", "Add item", () => openPantryForm())
+    );
     return;
   }
 
+  if (filtered.length === 0) {
+    container.appendChild(createEmptyState("No pantry items match your search or filter."));
+    return;
+  }
+
+  const plannedNeedMap = computePlannedNeedMap();
   const grouped = new Map();
   for (const item of filtered) {
     const cat = item.category || "Other";
@@ -230,8 +422,8 @@ function renderPantry() {
   }
 
   for (const [cat, items] of grouped.entries()) {
-    const card = el("div", "card");
-    card.appendChild(el("div", "group-header", cat));
+    const block = el("div", "category-block");
+    block.appendChild(el("div", "group-header", cat));
     items.sort((a, b) => a.name.localeCompare(b.name));
     for (const item of items) {
       const row = el("div", "list-row");
@@ -242,6 +434,7 @@ function renderPantry() {
         cb.type = "checkbox";
         cb.className = "pantry-select-checkbox";
         cb.checked = state.selectedPantryIds.has(item.id);
+        cb.setAttribute("aria-label", `Select ${capitalizeFirst(item.name)}`);
         cb.addEventListener("change", () => {
           if (cb.checked) state.selectedPantryIds.add(item.id);
           else state.selectedPantryIds.delete(item.id);
@@ -250,19 +443,21 @@ function renderPantry() {
         left.appendChild(cb);
       }
 
-      const label = el("div");
-      label.appendChild(el("div", "", capitalizeFirst(item.name)));
-      const needed = needs.get(`${item.nameKey}||${item.unit}`);
-      if (needed) {
+      const needKey = `${item.nameKey || makeNameKey(item.name)}||${item.unit}`;
+      const needed = plannedNeedMap.get(needKey) || 0;
+      if (needed > 0) {
         left.appendChild(createJarSvg(item.quantity, needed));
-        label.appendChild(el("div", "muted-text small", `Have ${item.quantity} • Need ${needed} ${item.unit}`));
       }
-      left.appendChild(label);
+
+      const textWrap = el("div", "row-text");
+      textWrap.appendChild(el("div", "item-name", capitalizeFirst(item.name)));
+      if (needed > 0) {
+        textWrap.appendChild(el("div", "muted-text small", `have ${item.quantity}, need ${needed} ${item.unit}`));
+      }
+      left.appendChild(textWrap);
       row.appendChild(left);
 
-      const right = el("div", "row-gap");
-      right.style.marginTop = "0";
-      right.style.alignItems = "center";
+      const right = el("div", "row-right");
       right.appendChild(el("span", "qty-badge", `${item.quantity} ${item.unit}`));
 
       if (!state.pantrySelectMode) {
@@ -273,16 +468,16 @@ function renderPantry() {
       }
 
       row.appendChild(right);
-      card.appendChild(row);
+      block.appendChild(row);
     }
-    container.appendChild(card);
+    container.appendChild(block);
   }
 }
 
 function openPantryForm(existing = null) {
   const form = el("form");
 
-  const nameLabel = el("label", "field-label", "Item Name");
+  const nameLabel = el("label", "field-label", "Item name");
   const nameInput = el("input", "input-field");
   nameInput.type = "text";
   nameInput.required = true;
@@ -316,7 +511,7 @@ function openPantryForm(existing = null) {
   }
 
   const actions = el("div", "row-gap");
-  const saveBtn = el("button", "btn primary", existing ? "Save Changes" : "Add Item");
+  const saveBtn = el("button", "btn primary", existing ? "Save changes" : "Add item");
   saveBtn.type = "submit";
   actions.appendChild(saveBtn);
 
@@ -366,31 +561,31 @@ function openPantryForm(existing = null) {
     }
   });
 
-  openModal(existing ? "Edit Pantry Item" : "Add Pantry Item", form, true);
+  openModal(existing ? "Edit pantry item" : "Add pantry item", form, true);
 }
 
 // ---------------- RECIPES ----------------
 function createRecipeCard(r, isReady = false) {
-  const card = el("div", `card${isReady ? " ready-card" : ""}`);
-  const top = el("div", "list-row");
-  const left = el("div");
-  left.appendChild(el("div", "card-title", r.title));
+  const card = el("div", "recipe-row");
+  const top = el("div", "recipe-row-top");
+  const left = el("div", "row-text");
+  left.appendChild(el("div", "item-name", r.title));
   const catText = r.category ? `${r.category} • ` : "";
   left.appendChild(
     el("div", "muted-text small", `${catText}Serves ${r.baseServings} • ${(r.ingredients || []).length} ingredients`)
   );
   top.appendChild(left);
   if (isReady) {
-    top.appendChild(el("span", "badge accent", "In Stock"));
+    top.appendChild(el("span", "badge", "In stock"));
   }
   card.appendChild(top);
 
   const actions = el("div", "row-gap");
-  const viewBtn = el("button", "btn secondary small", "View Steps");
+  const viewBtn = el("button", "btn secondary small", "View steps");
   viewBtn.type = "button";
   viewBtn.addEventListener("click", () => openRecipeViewer(r));
 
-  const cookBtn = el("button", "btn primary small", "+ Plan to Cook");
+  const cookBtn = el("button", "btn primary small", "+ Plan to cook");
   cookBtn.type = "button";
   cookBtn.addEventListener("click", async () => {
     await putItem("plan", {
@@ -442,7 +637,7 @@ function renderRecipes() {
   readyList.replaceChildren();
   if (readyRecipes.length === 0) {
     readyList.appendChild(
-      el("div", "empty-state", isDrinks ? "No drinks have all ingredients in stock right now." : "No food recipes have all ingredients in stock right now.")
+      createEmptyState(isDrinks ? "No drinks have all ingredients in stock right now." : "No food recipes have all ingredients in stock right now.")
     );
   } else {
     for (const r of readyRecipes) {
@@ -453,8 +648,21 @@ function renderRecipes() {
   const container = document.getElementById("recipes-list");
   container.replaceChildren();
 
+  if (state.recipes.length === 0) {
+    container.appendChild(
+      createEmptyState("No recipes yet. Save one you cook often.", "Add recipe", () => openRecipeForm())
+    );
+    return;
+  }
+
   if (filteredRecipes.length === 0) {
-    container.appendChild(el("div", "empty-state", isDrinks ? "No drinks saved yet. Add one manually or use AI Import." : "No food recipes saved yet. Add one manually or use AI Import."));
+    container.appendChild(
+      createEmptyState(
+        isDrinks ? "No drinks saved in this filter yet." : "No food recipes saved in this filter yet.",
+        "Add recipe",
+        () => openRecipeForm()
+      )
+    );
     return;
   }
 
@@ -475,33 +683,33 @@ function openRecipeViewer(recipe, targetServings = null) {
   const modeBar = el("div", "row-gap");
   const checklistBtn = el("button", "btn primary small", "Checklist");
   checklistBtn.type = "button";
-  const focusBtn = el("button", "btn secondary small", "Step-by-Step");
+  const focusBtn = el("button", "btn secondary small", "Step-by-step");
   focusBtn.type = "button";
   modeBar.append(checklistBtn, focusBtn);
   wrap.appendChild(modeBar);
 
-  const ingCard = el("div", "card");
-  ingCard.style.marginTop = "12px";
-  ingCard.appendChild(el("div", "group-header", "Ingredients"));
+  const ingBlock = el("div", "category-block");
+  ingBlock.style.marginTop = "12px";
+  ingBlock.appendChild(el("div", "group-header", "Ingredients"));
   for (const ing of recipe.ingredients || []) {
     const row = el("div", "list-row");
-    row.appendChild(el("div", "", capitalizeFirst(ing.name)));
+    row.appendChild(el("div", "item-name", capitalizeFirst(ing.name)));
     if (ing.unit === "taste") {
       row.appendChild(el("span", "qty-badge", "to taste"));
     } else {
       const qty = ceilEpsilon((Number(ing.quantity) || 0) * scale);
       row.appendChild(el("span", "qty-badge", `${qty} ${ing.unit}`));
     }
-    ingCard.appendChild(row);
+    ingBlock.appendChild(row);
   }
-  wrap.appendChild(ingCard);
+  wrap.appendChild(ingBlock);
 
   const steps = Array.isArray(recipe.steps) && recipe.steps.length > 0
     ? recipe.steps
     : ["No steps saved for this recipe yet."];
 
   const stepsSection = el("div");
-  stepsSection.style.marginTop = "12px";
+  stepsSection.style.marginTop = "14px";
   wrap.appendChild(stepsSection);
 
   const doneSet = new Set();
@@ -514,8 +722,8 @@ function openRecipeViewer(recipe, targetServings = null) {
     focusBtn.className = `btn small ${mode === "focus" ? "primary" : "secondary"}`;
 
     if (mode === "checklist") {
-      const card = el("div", "card");
-      card.appendChild(el("div", "group-header", "Steps"));
+      const block = el("div", "category-block");
+      block.appendChild(el("div", "group-header", "Steps"));
       const ul = el("ul", "step-checklist");
       steps.forEach((stepText, idx) => {
         const li = el("li", `step-check-item${doneSet.has(idx) ? " done" : ""}`);
@@ -531,12 +739,12 @@ function openRecipeViewer(recipe, targetServings = null) {
         li.append(cb, txt);
         ul.appendChild(li);
       });
-      card.appendChild(ul);
-      stepsSection.appendChild(card);
+      block.appendChild(ul);
+      stepsSection.appendChild(block);
     } else {
-      const card = el("div", "card");
-      card.appendChild(el("div", "step-progress", `Step ${stepIndex + 1} of ${steps.length}`));
-      card.appendChild(el("div", "step-card", steps[stepIndex]));
+      const block = el("div", "settings-section");
+      block.appendChild(el("div", "step-progress", `Step ${stepIndex + 1} of ${steps.length}`));
+      block.appendChild(el("div", "step-card", steps[stepIndex]));
 
       const nav = el("div", "row-gap");
       const prevBtn = el("button", "btn secondary", "Previous");
@@ -549,7 +757,7 @@ function openRecipeViewer(recipe, targetServings = null) {
         }
       });
 
-      const nextBtn = el("button", "btn primary", stepIndex === steps.length - 1 ? "Done" : "Next Step");
+      const nextBtn = el("button", "btn primary", stepIndex === steps.length - 1 ? "Done" : "Next step");
       nextBtn.type = "button";
       nextBtn.addEventListener("click", () => {
         doneSet.add(stepIndex);
@@ -563,8 +771,8 @@ function openRecipeViewer(recipe, targetServings = null) {
       });
 
       nav.append(prevBtn, nextBtn);
-      card.appendChild(nav);
-      stepsSection.appendChild(card);
+      block.appendChild(nav);
+      stepsSection.appendChild(block);
     }
   }
 
@@ -584,14 +792,14 @@ function openRecipeViewer(recipe, targetServings = null) {
 function openRecipeForm(existing = null, prefillStepsText = "", isReview = false) {
   const form = el("form");
 
-  const titleLabel = el("label", "field-label", "Recipe Title");
+  const titleLabel = el("label", "field-label", "Recipe title");
   const titleInput = el("input", "input-field");
   titleInput.required = true;
   titleInput.value = existing ? existing.title : "";
 
-  const recCatLabel = el("label", "field-label", "Recipe Category");
+  const recCatLabel = el("label", "field-label", "Recipe category");
   const recCatSelect = el("select", "input-field");
-  const RECIPE_CATEGORIES = ["General", "Breakfast", "Lunch", "Dinner", "Snack", "Dessert", "Drink", "Side Dish", "Soup"];
+  const RECIPE_CATEGORIES = ["General", "Breakfast", "Lunch", "Dinner", "Snack", "Dessert", "Drink", "Side dish", "Soup"];
   const currentRecCat = existing?.category || "General";
   if (!RECIPE_CATEGORIES.includes(currentRecCat)) RECIPE_CATEGORIES.push(currentRecCat);
   for (const rc of RECIPE_CATEGORIES) {
@@ -601,7 +809,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     recCatSelect.appendChild(o);
   }
 
-  const servLabel = el("label", "field-label", "Base Servings");
+  const servLabel = el("label", "field-label", "Base servings");
   const servInput = el("input", "input-field");
   servInput.type = "number";
   servInput.min = "1";
@@ -609,7 +817,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   servInput.required = true;
   servInput.value = existing ? String(existing.baseServings || 1) : "2";
 
-  const ingHeader = el("label", "field-label", "Ingredients (g, pc, or to taste) & Category");
+  const ingHeader = el("label", "field-label", "Ingredients (g, pc, or to taste) & category");
   const ingContainer = el("div");
 
   function addIngRow(ing = { name: "", unit: "g", quantity: 0, category: "Other", estimated: false }) {
@@ -637,12 +845,13 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
 
     const rmBtn = el("button", "icon-btn", "×");
     rmBtn.type = "button";
+    rmBtn.setAttribute("aria-label", "Remove ingredient");
     rmBtn.addEventListener("click", () => wrapper.remove());
 
     row.append(nIn, qIn, uSel, rmBtn);
 
-    const cSel = el("select", "input-field");
-    cSel.className = "input-field ing-category-select";
+    const cSel = el("select", "input-field ing-category-select");
+    cSel.setAttribute("aria-label", "Ingredient category");
     for (const c of CATEGORIES) {
       const o = el("option", "", c);
       o.value = c;
@@ -667,7 +876,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     : [{ name: "", unit: "g", quantity: "", category: "Other" }];
   initialIngs.forEach(addIngRow);
 
-  const addIngBtn = el("button", "btn secondary small", "+ Add Ingredient");
+  const addIngBtn = el("button", "btn secondary small", "+ Add ingredient");
   addIngBtn.type = "button";
   addIngBtn.addEventListener("click", () => addIngRow());
 
@@ -677,7 +886,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
   stepsArea.value = existing?.steps?.length ? existing.steps.join("\n") : prefillStepsText;
 
   const actions = el("div", "row-gap");
-  const saveBtn = el("button", "btn primary", isReview ? "Save Imported Recipe" : "Save Recipe");
+  const saveBtn = el("button", "btn primary", isReview ? "Save imported recipe" : "Save recipe");
   saveBtn.type = "submit";
   actions.appendChild(saveBtn);
 
@@ -736,7 +945,7 @@ function openRecipeForm(existing = null, prefillStepsText = "", isReview = false
     await refreshData();
   });
 
-  openModal(isReview ? "Review Imported Recipe" : existing?.id ? "Edit Recipe" : "Manual Recipe", form, true);
+  openModal(isReview ? "Review imported recipe" : existing?.id ? "Edit recipe" : "Manual recipe", form, true);
 }
 
 function openAiImportModal() {
@@ -744,10 +953,10 @@ function openAiImportModal() {
   const note = el(
     "p",
     "muted-text small",
-    "Upload a recipe photo/screenshot, paste recipe text, or enter a URL. If AI import fails or no key is set, the manual form opens with your text kept."
+    "Upload recipe photos or screenshots, paste recipe text, or enter a URL. If AI import fails or no key is set, the manual form opens with your text kept."
   );
 
-  const photoLabel = el("label", "field-label", "Upload Recipe Photos / Screenshots (optional, multiple allowed)");
+  const photoLabel = el("label", "field-label", "Upload recipe photos / screenshots (optional, multiple allowed)");
   const photoInput = document.createElement("input");
   photoInput.type = "file";
   photoInput.accept = "image/*";
@@ -756,7 +965,7 @@ function openAiImportModal() {
 
   const previewWrap = el("div", "ai-photo-preview-wrap hidden");
   const previewGrid = el("div", "ai-photo-preview-grid");
-  const clearPhotoBtn = el("button", "btn secondary small", "Clear All Photos");
+  const clearPhotoBtn = el("button", "btn secondary small", "Clear all photos");
   clearPhotoBtn.type = "button";
   previewWrap.append(previewGrid, clearPhotoBtn);
 
@@ -806,7 +1015,6 @@ function openAiImportModal() {
       };
       reader.readAsDataURL(file);
     });
-    // Reset input so user can pick additional photos if needed
     photoInput.value = "";
   });
 
@@ -816,7 +1024,7 @@ function openAiImportModal() {
     renderPhotoPreviews();
   });
 
-  const textLabel = el("label", "field-label", "Recipe Text, URL, or Notes");
+  const textLabel = el("label", "field-label", "Recipe text, URL, or notes");
   const input = el("textarea", "input-field");
   input.rows = 5;
   input.placeholder = "Paste recipe text, https://... URL, or notes for the photo";
@@ -865,7 +1073,7 @@ function openAiImportModal() {
 
   actions.appendChild(runBtn);
   wrap.append(note, photoLabel, photoInput, previewWrap, textLabel, input, status, actions);
-  openModal("AI Recipe Import", wrap);
+  openModal("AI recipe import", wrap);
 }
 
 // ---------------- COOK ----------------
@@ -877,23 +1085,26 @@ function renderCook() {
   container.replaceChildren();
 
   if (entries.length === 0) {
-    container.appendChild(el("div", "empty-state", "No dishes planned yet."));
+    container.appendChild(
+      createEmptyState("Pick a dish to plan your next meal.", "Choose recipe", () => switchTab("recipes"))
+    );
     return;
   }
 
   for (const p of entries) {
     const r = recipeMap.get(p.recipeId);
     if (!r) continue;
-    const card = el("div", "card");
-    const row = el("div", "list-row");
-    const left = el("div");
-    left.appendChild(el("div", "card-title", r.title));
+    const card = el("div", "recipe-row");
+    const row = el("div", "recipe-row-top");
+    const left = el("div", "row-text");
+    left.appendChild(el("div", "item-name", r.title));
     left.appendChild(el("div", "muted-text small", `Base: ${r.baseServings} servings`));
     row.appendChild(left);
 
     const stepper = el("div", "stepper");
     const minus = el("button", "", "−");
     minus.type = "button";
+    minus.setAttribute("aria-label", `Decrease servings for ${r.title}`);
     minus.addEventListener("click", async () => {
       if (p.servings > 1) {
         await putItem("plan", { ...p, servings: p.servings - 1 });
@@ -903,21 +1114,21 @@ function renderCook() {
     const val = el("span", "", String(p.servings));
     const plus = el("button", "", "+");
     plus.type = "button";
+    plus.setAttribute("aria-label", `Increase servings for ${r.title}`);
     plus.addEventListener("click", async () => {
       await putItem("plan", { ...p, servings: p.servings + 1 });
       await refreshData();
     });
     stepper.append(minus, val, plus);
     row.appendChild(stepper);
-
     card.appendChild(row);
 
     const actions = el("div", "row-gap");
-    const guideBtn = el("button", "btn secondary small", "Follow Steps");
+    const guideBtn = el("button", "btn secondary small", "Follow steps");
     guideBtn.type = "button";
     guideBtn.addEventListener("click", () => openRecipeViewer(r, p.servings));
 
-    const cookedBtn = el("button", "btn primary small", "Mark Cooked");
+    const cookedBtn = el("button", "btn primary small", "Mark cooked");
     cookedBtn.type = "button";
     cookedBtn.addEventListener("click", async () => {
       const ok = confirm(
@@ -953,55 +1164,60 @@ function renderGroceries() {
     state.plan
   );
 
+  const hasPlanned = state.plan.some((p) => p.status === "planned");
   document.getElementById("kpi-grocery-missing").textContent = String(missingItems.length);
   document.getElementById("kpi-grocery-taste").textContent = String(tasteItems.length);
 
   const list = document.getElementById("groceries-list");
   list.replaceChildren();
 
-  if (missingItems.length === 0) {
-    list.appendChild(el("div", "empty-state", "Nothing missing for your planned dishes."));
+  if (!hasPlanned) {
+    list.appendChild(
+      createEmptyState("Nothing to buy. Plan a dish to see what's missing.", "Go to Cook", () => switchTab("cook"))
+    );
+  } else if (missingItems.length === 0) {
+    list.appendChild(createEmptyState("You have everything you need."));
   } else {
     for (const [cat, items] of grouped.entries()) {
-      const card = el("div", "card");
-      card.appendChild(el("div", "group-header", cat));
+      const block = el("div", "category-block");
+      block.appendChild(el("div", "group-header", cat));
       for (const item of items) {
         const row = el("div", "list-row");
         const left = el("div", "row-left");
-        const label = el("div");
-        label.appendChild(el("div", "", capitalizeFirst(item.name)));
-        label.appendChild(
-          el("div", "muted-text small", `Need ${item.need} ${item.unit} • Have ${item.stock} ${item.unit}`)
+        left.appendChild(createJarSvg(item.stock, item.need));
+
+        const textWrap = el("div", "row-text");
+        textWrap.appendChild(el("div", "item-name", capitalizeFirst(item.name)));
+        textWrap.appendChild(
+          el("div", "muted-text small", `have ${item.stock}, need ${item.need} ${item.unit}`)
         );
-        left.append(createJarSvg(item.stock, item.need), label);
+        left.appendChild(textWrap);
         row.appendChild(left);
 
-        const right = el("div", "row-gap");
-        right.style.marginTop = "0";
-        right.style.alignItems = "center";
-        right.appendChild(el("span", "qty-badge", `${item.missing} ${item.unit}`));
+        const right = el("div", "row-right");
+        right.appendChild(el("span", "qty-badge missing-text", `${item.missing} ${item.unit}`));
         const boughtBtn = el("button", "btn primary small", "Bought");
         boughtBtn.type = "button";
         boughtBtn.addEventListener("click", () => openBoughtPrompt(item));
         right.appendChild(boughtBtn);
 
         row.appendChild(right);
-        card.appendChild(row);
+        block.appendChild(row);
       }
-      list.appendChild(card);
+      list.appendChild(block);
     }
   }
 
   const tasteWrap = document.getElementById("groceries-taste");
   tasteWrap.replaceChildren();
   if (tasteItems.length > 0) {
-    const card = el("div", "card");
-    card.style.marginTop = "12px";
-    card.appendChild(el("div", "group-header", "Check you have these (to taste)"));
+    const block = el("div", "category-block");
+    block.style.marginTop = "14px";
+    block.appendChild(el("div", "group-header", "Check you have these (to taste)"));
     for (const t of tasteItems) {
-      card.appendChild(el("div", "list-row", capitalizeFirst(t.name)));
+      block.appendChild(el("div", "list-row", capitalizeFirst(t.name)));
     }
-    tasteWrap.appendChild(card);
+    tasteWrap.appendChild(block);
   }
 }
 
@@ -1015,7 +1231,7 @@ function openBoughtPrompt(item) {
   input.required = true;
   input.value = String(item.missing);
 
-  const btn = el("button", "btn primary", "Add to Pantry");
+  const btn = el("button", "btn primary", "Add to pantry");
   btn.type = "submit";
   btn.style.marginTop = "12px";
 
@@ -1034,7 +1250,7 @@ function openBoughtPrompt(item) {
     await refreshData();
   });
 
-  openModal("Mark Bought", form);
+  openModal("Mark bought", form);
 }
 
 function formatGroceryText() {
@@ -1044,7 +1260,7 @@ function formatGroceryText() {
     state.plan
   );
   if (missingItems.length === 0 && tasteItems.length === 0) return "Grocery list is empty.";
-  const lines = ["Pantry Grocery List:"];
+  const lines = ["Pantry grocery list:"];
   for (const [cat, items] of grouped.entries()) {
     lines.push(`\n${cat}`);
     for (const i of items) lines.push(`- ${capitalizeFirst(i.name)}: ${i.missing} ${i.unit}`);
@@ -1094,6 +1310,48 @@ async function renderSettingsMeta() {
 function bindEvents() {
   document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
   document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
+  document.getElementById("btn-replay-walkthrough").addEventListener("click", openWalkthrough);
+  document.getElementById("walkthrough-skip").addEventListener("click", closeWalkthrough);
+  document.getElementById("walkthrough-close").addEventListener("click", closeWalkthrough);
+  document.getElementById("walkthrough-back").addEventListener("click", () => {
+    if (state.walkthroughStep > 0) {
+      state.walkthroughStep -= 1;
+      renderWalkthroughStep();
+    }
+  });
+  document.getElementById("walkthrough-next").addEventListener("click", () => {
+    if (state.walkthroughStep < WALKTHROUGH_STEPS.length - 1) {
+      state.walkthroughStep += 1;
+      renderWalkthroughStep();
+      const focusables = getWalkthroughFocusable();
+      if (focusables.length > 0) focusables[0].focus();
+    } else {
+      closeWalkthrough();
+    }
+  });
+  document.getElementById("walkthrough-backdrop").addEventListener("keydown", (e) => {
+    const backdrop = document.getElementById("walkthrough-backdrop");
+    if (backdrop.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeWalkthrough();
+      return;
+    }
+    if (e.key === "Tab") {
+      const focusables = getWalkthroughFocusable();
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+
   document.getElementById("modal-close").addEventListener("click", closeModal);
   document.getElementById("modal-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "modal-backdrop" && e.currentTarget.dataset.lockBackdrop !== "1") closeModal();
@@ -1157,7 +1415,7 @@ function bindEvents() {
     const text = formatGroceryText();
     try {
       if (navigator.share) {
-        await navigator.share({ title: "Grocery List", text });
+        await navigator.share({ title: "Grocery list", text });
       } else {
         await navigator.clipboard.writeText(text);
         showToast("Copied to clipboard");
@@ -1268,10 +1526,12 @@ function bindEvents() {
 }
 
 (async function init() {
-  const savedTheme = localStorage.getItem("pantry-theme") || "day";
-  applyTheme(savedTheme);
+  initTheme();
   bindEvents();
   await refreshData();
+  if (!readWalkthroughDone()) {
+    openWalkthrough();
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
