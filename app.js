@@ -504,11 +504,12 @@ function getTypeRecipes() {
 function matchesIngredientChip(recipe, chipTerm) {
   const term = String(chipTerm || "").toLowerCase().trim();
   if (!term) return true;
-  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const wordRe = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`);
+  const normalizedTerm = term.replace(/[^a-z0-9]+/g, " ").trim();
+  const escaped = normalizedTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  const wordRe = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`);
   return (recipe?.ingredients || []).some((ing) => {
-    const name = String(ing?.name || "").toLowerCase();
-    const key = String(ing?.nameKey || "").toLowerCase();
+    const name = String(ing?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const key = String(ing?.nameKey || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     return wordRe.test(name) || wordRe.test(key);
   });
 }
@@ -551,8 +552,14 @@ function renderRecipeFilters(typeRecipes) {
       for (const ing of r.ingredients || []) {
         const raw = String(ing?.name || "").trim().toLowerCase();
         if (!raw) continue;
-        const tokens = raw.split(/[^a-z]+/).filter((t) => t.length >= 3 && !stopTokens.has(t));
-        const key = tokens[0] || raw;
+        const cleaned = raw
+          .split(/[^a-z0-9\s-]+/)
+          .join(" ")
+          .split(/\s+/)
+          .filter((t) => t.length >= 2 && !stopTokens.has(t))
+          .join(" ")
+          .trim();
+        const key = cleaned || raw;
         if (!ingMap.has(key)) ingMap.set(key, capitalizeFirst(key));
       }
     }
