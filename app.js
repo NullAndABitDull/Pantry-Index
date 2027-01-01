@@ -501,12 +501,24 @@ function getTypeRecipes() {
   return state.recipes.filter((r) => (isDrinks ? isDrinkRecipe(r) : !isDrinkRecipe(r)));
 }
 
+function matchesIngredientChip(recipe, chipTerm) {
+  const term = String(chipTerm || "").toLowerCase().trim();
+  if (!term) return true;
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wordRe = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`);
+  return (recipe?.ingredients || []).some((ing) => {
+    const name = String(ing?.name || "").toLowerCase();
+    const key = String(ing?.nameKey || "").toLowerCase();
+    return wordRe.test(name) || wordRe.test(key);
+  });
+}
+
 function getFilteredRecipes() {
   const typeRecipes = getTypeRecipes();
   return typeRecipes.filter((r) => {
     const catOk = state.recipeCategory === "All" || (r.category || "General") === state.recipeCategory;
     if (!catOk) return false;
-    if (state.recipeIngredientFilter && !matchesRecipeQuery(r, state.recipeIngredientFilter)) return false;
+    if (state.recipeIngredientFilter && !matchesIngredientChip(r, state.recipeIngredientFilter)) return false;
     if (state.recipeSearch && !matchesRecipeQuery(r, state.recipeSearch)) return false;
     return true;
   });
@@ -540,9 +552,10 @@ function renderRecipeFilters(typeRecipes) {
       for (const ing of r.ingredients || []) {
         const raw = String(ing?.name || "").trim().toLowerCase();
         if (!raw) continue;
-        // Take last/main word or full normalized name for concise chips
-        const tokens = raw.split(/[^a-z]+/).filter((t) => t.length >= 3);
-        const key = tokens[tokens.length - 1] || raw;
+        // Prefer the first/core ingredient token (e.g. chicken, mango) over generic modifiers
+        const stopTokens = new Set(["fresh", "frozen", "dried", "ground", "sliced", "chopped", "minced", "organic", "raw", "unsweetened"]);
+        const tokens = raw.split(/[^a-z]+/).filter((t) => t.length >= 3 && !stopTokens.has(t));
+        const key = tokens[0] || raw;
         if (!seenInRecipe.has(key)) {
           seenInRecipe.add(key);
           counts.set(key, (counts.get(key) || 0) + 1);
@@ -1023,6 +1036,8 @@ function openAiImportModal() {
       });
       openRecipeForm(parsed, "", true);
     } catch (err) {
+      runBtn.disabled = false;
+      status.textContent = "";
       openRecipeForm(null, raw, false);
       showToast(err.message || "AI failed — opened manual form");
     }
@@ -1390,6 +1405,9 @@ function bindEvents() {
       state.recipeType = btn.dataset.recipeType;
       state.recipeCategory = "All";
       state.recipeIngredientFilter = "";
+      state.recipeSearch = "";
+      const searchEl = document.getElementById("recipe-search");
+      if (searchEl) searchEl.value = "";
       renderRecipes();
     });
   });
