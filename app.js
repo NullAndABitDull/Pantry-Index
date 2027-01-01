@@ -102,6 +102,13 @@ function isValidHexColor(val) {
   return typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim());
 }
 
+function mixHex(hexA, hexB, weight = 0.5) {
+  const a = [1, 3, 5].map((i) => parseInt(hexA.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(hexB.slice(i, i + 2), 16));
+  const mix = a.map((v, i) => Math.round(v * (1 - weight) + b[i] * weight));
+  return `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function applyCustomColors(theme) {
   const t = theme === "night" ? "night" : "day";
   const all = getCustomColors();
@@ -125,7 +132,34 @@ function applyCustomColors(theme) {
     }
   }
 
+  const effectivePrimary = isValidHexColor(overrides.primary) ? overrides.primary : defaults.primary;
   const effectiveBg = isValidHexColor(overrides.bg) ? overrides.bg : defaults.bg;
+  const effectiveSurface = isValidHexColor(overrides.surface) ? overrides.surface : defaults.surface;
+
+  const hasCustomSurface = isValidHexColor(overrides.surface);
+  const hasCustomBg = isValidHexColor(overrides.bg);
+  const hasCustomPrimary = isValidHexColor(overrides.primary);
+
+  if (hasCustomSurface || hasCustomBg) {
+    const surfaceText = getContrastText(effectiveSurface);
+    const isLightSurface = surfaceText === "#10233F";
+    root.style.setProperty("--text", surfaceText);
+    root.style.setProperty("--surface-alt", mixHex(effectiveSurface, effectiveBg, 0.25));
+    root.style.setProperty("--border", mixHex(effectiveSurface, surfaceText, isLightSurface ? 0.16 : 0.22));
+    root.style.setProperty("--danger-bg", mixHex(effectiveSurface, "#C84B4B", isLightSurface ? 0.12 : 0.22));
+  } else {
+    ["--text", "--surface-alt", "--border", "--danger-bg"].forEach((v) => root.style.removeProperty(v));
+  }
+
+  if (hasCustomPrimary) {
+    const primaryText = getContrastText(effectivePrimary);
+    root.style.setProperty("--primary-contrast", primaryText);
+    root.style.setProperty("--pill-text", primaryText);
+  } else {
+    root.style.removeProperty("--primary-contrast");
+    root.style.removeProperty("--pill-text");
+  }
+
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", effectiveBg);
 
