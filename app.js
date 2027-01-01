@@ -132,6 +132,15 @@ function applyCustomColors(theme) {
   syncColorPickerUI(t, overrides, defaults);
 }
 
+function getContrastText(hex) {
+  if (!isValidHexColor(hex)) return "#10233F";
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.58 ? "#10233F" : "#FFFDF9";
+}
+
 function syncColorPickerUI(theme, overrides, defaults) {
   const modeLabel = document.getElementById("custom-color-mode-label");
   if (modeLabel) {
@@ -145,7 +154,13 @@ function syncColorPickerUI(theme, overrides, defaults) {
   };
   for (const [id, hex] of Object.entries(fields)) {
     const input = document.getElementById(id);
-    if (input) input.value = hex;
+    if (!input) continue;
+    input.value = hex;
+    const btn = input.closest(".color-rect-btn");
+    if (btn) {
+      btn.style.backgroundColor = hex;
+      btn.style.color = getContrastText(hex);
+    }
   }
 }
 
@@ -1611,10 +1626,14 @@ function bindEvents() {
         getSetting("geminiKey", ""),
         getSetting("geminiModel", "")
       ]);
+      const theme = localStorage.getItem("pantry-theme") || "day";
+      const customColors = getCustomColors();
       data.settings = {
         ...(data.settings || {}),
         ...(geminiKey ? { geminiKey } : {}),
-        ...(geminiModel ? { geminiModel } : {})
+        ...(geminiModel ? { geminiModel } : {}),
+        theme,
+        customColors
       };
       const filename = `pantry-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const jsonStr = JSON.stringify(data, null, 2);
@@ -1667,6 +1686,26 @@ function bindEvents() {
         }
         if (typeof importedModel === "string" && importedModel.trim()) {
           await setSetting("geminiModel", importedModel.trim());
+        }
+        const importedColors = parsed?.settings?.customColors;
+        if (importedColors && typeof importedColors === "object") {
+          const clean = { day: {}, night: {} };
+          for (const mode of ["day", "night"]) {
+            if (importedColors[mode] && typeof importedColors[mode] === "object") {
+              for (const k of ["primary", "accent", "bg", "surface"]) {
+                if (isValidHexColor(importedColors[mode][k])) {
+                  clean[mode][k] = importedColors[mode][k];
+                }
+              }
+            }
+          }
+          saveCustomColors(clean);
+        }
+        const importedTheme = parsed?.settings?.theme;
+        if (importedTheme === "day" || importedTheme === "night") {
+          applyTheme(importedTheme);
+        } else {
+          applyTheme(document.documentElement.getAttribute("data-theme") || "day");
         }
         const msg = res?.skippedCooked > 0
           ? `Backup restored (${res.skippedCooked} old cooked entries skipped)`
