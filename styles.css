@@ -678,3 +678,8 @@ body {
 .jar-glass { fill: rgba(138, 143, 152, 0.18); }
 .jar-fill { fill: #e0b83a; }
 .jar-outline { fill: none; stroke: #8a8f98; stroke-width: 1.5; }
+
+/* Walkthrough */
+.walkthrough-body { text-align: center; padding: 12px 0 20px; }
+.walkthrough-body .jar-svg { width: 48px; height: 66px; margin: 0 auto 14px; display: block; }
+.walkthrough-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

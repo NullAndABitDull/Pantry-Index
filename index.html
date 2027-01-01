@@ -154,6 +154,7 @@
           <h2 class="card-title">Appearance</h2>
           <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night.</p>
           <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
+          <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
         </div>
 
         <div class="card danger-card">
@@ -190,6 +191,24 @@
 
   <!-- TOAST -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="walkthrough-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span id="walkthrough-step-label" class="small muted-text"></span>
+        <button id="walkthrough-skip" class="btn secondary small" type="button">Skip</button>
+      </div>
+      <div class="walkthrough-body">
+        <div id="walkthrough-jar"></div>
+        <h2 id="walkthrough-title" class="card-title"></h2>
+        <p id="walkthrough-text" class="muted-text"></p>
+      </div>
+      <div class="walkthrough-actions">
+        <button id="walkthrough-back" class="btn secondary" type="button">Back</button>
+        <button id="walkthrough-next" class="btn primary" type="button">Next</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>
