@@ -1,25 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="day">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="theme-color" content="#F3F6F4" />
+  <meta name="theme-color" content="#F7F4ED" />
   <title>Pantry + Recipe Book</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:wght@700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="app-header">
       <div>
-        <p class="eyebrow">Pantry &amp; kitchen ledger</p>
+        <p class="eyebrow">Pantry &amp; Kitchen Ledger</p>
         <h1 id="page-title" class="page-title">Pantry</h1>
       </div>
       <div class="header-actions">
@@ -32,17 +29,17 @@
       <section id="tab-pantry" class="tab-panel active" data-tab="pantry">
         <div class="kpi-grid">
           <div class="kpi-card">
-            <span class="kpi-label">Items in stock</span>
+            <span class="kpi-label">Items in Stock</span>
             <strong id="kpi-pantry-count" class="kpi-value">0</strong>
           </div>
           <div class="kpi-card">
             <span class="kpi-label">Categories</span>
-            <strong id="kpi-pantry-cats" class="kpi-value">0</strong>
+            <strong id="kpi-pantry-cats" class="kpi-value accent">0</strong>
           </div>
         </div>
 
         <div class="toolbar">
-          <input id="pantry-search" class="input-field" type="search" placeholder="Search pantry items..." autocomplete="off" aria-label="Search pantry items" />
+          <input id="pantry-search" class="input-field" type="search" placeholder="Search pantry items..." autocomplete="off" />
           <button id="btn-select-pantry" class="btn secondary" type="button">Select</button>
           <button id="btn-add-pantry" class="btn primary" type="button">+ Add</button>
         </div>
@@ -50,31 +47,31 @@
         <div id="pantry-bulk-bar" class="bulk-bar hidden">
           <span id="pantry-selected-count" class="small">0 selected</span>
           <div class="row-gap" style="margin-top: 0;">
-            <button id="btn-select-all-pantry" class="btn secondary small" type="button">Select all</button>
+            <button id="btn-select-all-pantry" class="btn secondary small" type="button">Select All</button>
             <button id="btn-delete-selected-pantry" class="btn danger small" type="button">Delete</button>
           </div>
         </div>
 
         <div id="pantry-category-pills" class="pill-scroll" role="tablist" aria-label="Pantry categories"></div>
-        <div id="pantry-list" class="flat-list"></div>
+        <div id="pantry-list" class="card-stack"></div>
       </section>
 
       <!-- RECIPES TAB -->
       <section id="tab-recipes" class="tab-panel" data-tab="recipes">
         <div class="kpi-grid">
           <div class="kpi-card">
-            <span class="kpi-label">Saved recipes</span>
+            <span class="kpi-label">Saved Recipes</span>
             <strong id="kpi-recipes-count" class="kpi-value">0</strong>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">Ready to cook</span>
-            <strong id="kpi-recipes-ready" class="kpi-value">0</strong>
+            <span class="kpi-label">Ready to Cook</span>
+            <strong id="kpi-recipes-ready" class="kpi-value accent">0</strong>
           </div>
         </div>
 
         <div class="toolbar">
-          <button id="btn-add-recipe" class="btn primary" type="button">+ Manual recipe</button>
-          <button id="btn-ai-import" class="btn secondary" type="button">AI import</button>
+          <button id="btn-add-recipe" class="btn primary" type="button">+ Manual Recipe</button>
+          <button id="btn-ai-import" class="btn secondary" type="button">AI Import</button>
         </div>
 
         <div class="segmented-control" role="tablist" aria-label="Recipe type">
@@ -84,57 +81,57 @@
         </div>
 
         <div id="recipes-ready-section" class="section-block">
-          <h2 class="section-heading">Ready to cook (in pantry)</h2>
-          <div id="recipes-ready-list" class="flat-list"></div>
+          <div class="group-header">Ready to Cook (In Pantry)</div>
+          <div id="recipes-ready-list" class="card-stack"></div>
         </div>
 
-        <div class="section-block" style="margin-top: 24px;">
-          <h2 class="section-heading">All recipes</h2>
-          <div id="recipes-list" class="flat-list"></div>
+        <div class="section-block" style="margin-top: 16px;">
+          <div class="group-header">All Recipes</div>
+          <div id="recipes-list" class="card-stack"></div>
         </div>
       </section>
 
       <!-- COOK TAB -->
       <section id="tab-cook" class="tab-panel" data-tab="cook">
-        <h2 class="section-heading">Planned dishes</h2>
-        <div id="cook-list" class="flat-list"></div>
+        <div class="group-header">Planned Dishes</div>
+        <div id="cook-list" class="card-stack"></div>
       </section>
 
       <!-- GROCERIES TAB -->
       <section id="tab-groceries" class="tab-panel" data-tab="groceries">
         <div class="kpi-grid">
           <div class="kpi-card">
-            <span class="kpi-label">Missing items</span>
-            <strong id="kpi-grocery-missing" class="kpi-value missing-text">0</strong>
+            <span class="kpi-label">Missing Items</span>
+            <strong id="kpi-grocery-missing" class="kpi-value accent">0</strong>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">To taste check</span>
+            <span class="kpi-label">To Taste Check</span>
             <strong id="kpi-grocery-taste" class="kpi-value">0</strong>
           </div>
         </div>
 
         <div class="toolbar">
-          <button id="btn-copy-groceries" class="btn secondary" type="button">Copy list</button>
+          <button id="btn-copy-groceries" class="btn secondary" type="button">Copy List</button>
           <button id="btn-share-groceries" class="btn primary" type="button">Share</button>
         </div>
 
-        <div id="groceries-list" class="flat-list"></div>
-        <div id="groceries-taste" class="flat-list"></div>
+        <div id="groceries-list" class="card-stack"></div>
+        <div id="groceries-taste" class="card-stack"></div>
       </section>
 
       <!-- SETTINGS TAB -->
       <section id="tab-settings" class="tab-panel" data-tab="settings">
         <div id="backup-reminder-banner" class="banner hidden"></div>
 
-        <div class="settings-section">
-          <h2 class="section-heading">Gemini AI import</h2>
+        <div class="card">
+          <h2 class="card-title">Gemini AI Import</h2>
           <p class="muted-text small">Your API key is stored only on this device and excluded from backups. On the free tier, Google may use submitted text to improve its products.</p>
-          <label class="field-label" for="setting-gemini-key">Gemini API key</label>
+          <label class="field-label" for="setting-gemini-key">Gemini API Key</label>
           <input id="setting-gemini-key" class="input-field" type="password" placeholder="Paste API key from Google AI Studio" autocomplete="off" />
 
           <div class="row-gap">
-            <button id="btn-load-models" class="btn secondary" type="button">Load models</button>
-            <button id="btn-save-settings" class="btn primary" type="button">Save key</button>
+            <button id="btn-load-models" class="btn secondary" type="button">Load Models</button>
+            <button id="btn-save-settings" class="btn primary" type="button">Save Key</button>
           </div>
 
           <label class="field-label" for="setting-gemini-model">Model</label>
@@ -143,8 +140,8 @@
           </select>
         </div>
 
-        <div class="settings-section">
-          <h2 class="section-heading">Backup &amp; restore</h2>
+        <div class="card">
+          <h2 class="card-title">Backup &amp; Restore</h2>
           <p id="last-backup-label" class="muted-text small">No backup recorded yet.</p>
           <div class="row-gap">
             <button id="btn-export-backup" class="btn primary" type="button">Export JSON</button>
@@ -153,87 +150,47 @@
           </div>
         </div>
 
-        <div class="settings-section">
-          <h2 class="section-heading">Appearance &amp; guide</h2>
-          <p class="muted-text small">Follows your phone setting until you choose light or dark mode.</p>
-          <div class="row-gap">
-            <button id="btn-settings-theme" class="btn secondary" type="button">Switch theme</button>
-            <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
-          </div>
+        <div class="card">
+          <h2 class="card-title">Appearance</h2>
+          <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night.</p>
+          <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
+          <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
         </div>
 
-        <div class="settings-section danger-section">
-          <h2 class="section-heading">Clear pantry data</h2>
+        <div class="card danger-card">
+          <h2 class="card-title">Clear Pantry Data</h2>
           <p class="muted-text small">Only removes <code>pantry-db</code> and <code>pantry-*</code> keys on this device. Your Bills tracker data is untouched.</p>
-          <div class="row-gap">
-            <button id="btn-clear-data" class="btn danger" type="button">Clear all pantry data</button>
-          </div>
+          <button id="btn-clear-data" class="btn danger" type="button">Clear All Pantry Data</button>
         </div>
       </section>
     </main>
 
     <nav class="bottom-nav" aria-label="Primary">
-      <button class="nav-btn active" type="button" data-tab="pantry" aria-label="Pantry">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM7 6h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm0 6h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Pantry</span>
-      </button>
-      <button class="nav-btn" type="button" data-tab="recipes" aria-label="Recipes">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5zM6.5 19H20v2H6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Recipes</span>
-      </button>
-      <button class="nav-btn" type="button" data-tab="cook" aria-label="Cook">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-4zm-2 0h20M9 7a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Cook</span>
-      </button>
-      <button class="nav-btn" type="button" data-tab="groceries" aria-label="Groceries">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14l-1.5 11a2 2 0 0 1-2 1.7H8.5a2 2 0 0 1-2-1.7L5 7zm4 0V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Groceries</span>
-      </button>
-      <button class="nav-btn" type="button" data-tab="settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Settings</span>
-      </button>
+      <div id="nav-pill-indicator" class="nav-pill-indicator"></div>
+      <button class="nav-btn active" type="button" data-tab="pantry">Pantry</button>
+      <button class="nav-btn" type="button" data-tab="recipes">Recipes</button>
+      <button class="nav-btn" type="button" data-tab="cook">Cook</button>
+      <button class="nav-btn" type="button" data-tab="groceries">Groceries</button>
+      <button class="nav-btn" type="button" data-tab="settings">Settings</button>
     </nav>
   </div>
 
   <!-- MODAL / SHEET -->
-  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div id="modal-sheet" class="modal-sheet">
       <div class="modal-header">
-        <h2 id="modal-title" class="section-heading" style="margin-bottom: 0;"></h2>
+        <h2 id="modal-title" class="card-title"></h2>
         <button id="modal-close" class="icon-btn" type="button" aria-label="Close">Close</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
     </div>
   </div>
 
-  <!-- WALKTHROUGH SHEET -->
-  <div id="walkthrough-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title">
+  <!-- CONFIRM SHEET -->
+  <div id="confirm-backdrop" class="modal-backdrop confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-sheet">
       <div class="modal-header">
-        <span id="walkthrough-step-label" class="small muted-text">Step 1 of 3</span>
-        <div class="row-gap" style="margin-top: 0;">
-          <button id="walkthrough-skip" class="icon-btn" type="button" aria-label="Skip walkthrough">Skip</button>
-          <button id="walkthrough-close" class="icon-btn" type="button" aria-label="Close walkthrough">Close</button>
-        </div>
-      </div>
-      <div class="walkthrough-body">
-        <div id="walkthrough-jar" class="walkthrough-jar"></div>
-        <h2 id="walkthrough-title" class="section-heading"></h2>
-        <p id="walkthrough-text" class="muted-text"></p>
-      </div>
-      <div class="walkthrough-actions">
-        <button id="walkthrough-back" class="btn secondary" type="button">Back</button>
-        <button id="walkthrough-next" class="btn primary" type="button">Next</button>
-      </div>
-    </div>
-  </div>
-
-    <!-- CONFIRM SHEET -->
-  <div id="confirm-backdrop" class="modal-backdrop confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-    <div class="modal-sheet confirm-sheet">
-      <div class="modal-header">
-        <h2 id="confirm-title" class="section-heading" style="margin-bottom: 0;"></h2>
+        <h2 id="confirm-title" class="card-title"></h2>
       </div>
       <p id="confirm-message" class="muted-text" style="margin-bottom: 16px;"></p>
       <div class="confirm-actions">
@@ -248,6 +205,24 @@
 
   <!-- TOAST -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="walkthrough-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span id="walkthrough-step-label" class="small muted-text"></span>
+        <button id="walkthrough-skip" class="btn secondary small" type="button">Skip</button>
+      </div>
+      <div class="walkthrough-body">
+        <div id="walkthrough-jar"></div>
+        <h2 id="walkthrough-title" class="card-title"></h2>
+        <p id="walkthrough-text" class="muted-text"></p>
+      </div>
+      <div class="walkthrough-actions">
+        <button id="walkthrough-back" class="btn secondary" type="button">Back</button>
+        <button id="walkthrough-next" class="btn primary" type="button">Next</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>
