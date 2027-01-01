@@ -64,12 +64,96 @@ function showToast(msg) {
 }
 
 // Theme management (prefixed key: pantry-theme)
+const DEFAULT_THEME_COLORS = {
+  day: {
+    primary: "#10233F",
+    accent: "#B08D57",
+    bg: "#F7F4ED",
+    surface: "#FFFDF9"
+  },
+  night: {
+    primary: "#D4AF6A",
+    accent: "#D4AF6A",
+    bg: "#0B1424",
+    surface: "#132038"
+  }
+};
+
+function getCustomColors() {
+  try {
+    const raw = localStorage.getItem("pantry-custom-colors");
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      day: parsed && typeof parsed.day === "object" ? parsed.day : {},
+      night: parsed && typeof parsed.night === "object" ? parsed.night : {}
+    };
+  } catch {
+    return { day: {}, night: {} };
+  }
+}
+
+function saveCustomColors(colors) {
+  try {
+    localStorage.setItem("pantry-custom-colors", JSON.stringify(colors));
+  } catch {}
+}
+
+function isValidHexColor(val) {
+  return typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+}
+
+function applyCustomColors(theme) {
+  const t = theme === "night" ? "night" : "day";
+  const all = getCustomColors();
+  const overrides = all[t] || {};
+  const defaults = DEFAULT_THEME_COLORS[t];
+  const root = document.documentElement;
+
+  const map = {
+    primary: ["--primary", "--pill-bg"],
+    accent: ["--accent"],
+    bg: ["--bg"],
+    surface: ["--surface"]
+  };
+
+  for (const [key, cssVars] of Object.entries(map)) {
+    const val = overrides[key];
+    if (isValidHexColor(val)) {
+      cssVars.forEach((v) => root.style.setProperty(v, val));
+    } else {
+      cssVars.forEach((v) => root.style.removeProperty(v));
+    }
+  }
+
+  const effectiveBg = isValidHexColor(overrides.bg) ? overrides.bg : defaults.bg;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", effectiveBg);
+
+  syncColorPickerUI(t, overrides, defaults);
+}
+
+function syncColorPickerUI(theme, overrides, defaults) {
+  const modeLabel = document.getElementById("custom-color-mode-label");
+  if (modeLabel) {
+    modeLabel.textContent = `Customizing ${theme === "night" ? "Night" : "Day"} theme colors. Saved automatically on this device.`;
+  }
+  const fields = {
+    "color-primary": isValidHexColor(overrides.primary) ? overrides.primary : defaults.primary,
+    "color-accent": isValidHexColor(overrides.accent) ? overrides.accent : defaults.accent,
+    "color-bg": isValidHexColor(overrides.bg) ? overrides.bg : defaults.bg,
+    "color-surface": isValidHexColor(overrides.surface) ? overrides.surface : defaults.surface
+  };
+  for (const [id, hex] of Object.entries(fields)) {
+    const input = document.getElementById(id);
+    if (input) input.value = hex;
+  }
+}
+
 function applyTheme(theme) {
   const t = theme === "night" ? "night" : "day";
   document.documentElement.setAttribute("data-theme", t);
   localStorage.setItem("pantry-theme", t);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", t === "night" ? "#0B1424" : "#F7F4ED");
+  applyCustomColors(t);
 }
 
 function toggleTheme() {
@@ -1331,6 +1415,38 @@ function setupWalkthrough() {
 function bindEvents() {
   setupWalkthrough();
   document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
+
+  const colorInputMap = [
+    ["color-primary", "primary"],
+    ["color-accent", "accent"],
+    ["color-bg", "bg"],
+    ["color-surface", "surface"]
+  ];
+  for (const [id, key] of colorInputMap) {
+    const input = document.getElementById(id);
+    if (!input) continue;
+    input.addEventListener("input", (e) => {
+      const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
+      const val = e.target.value;
+      if (!isValidHexColor(val)) return;
+      const all = getCustomColors();
+      all[theme] = { ...(all[theme] || {}), [key]: val };
+      saveCustomColors(all);
+      applyCustomColors(theme);
+    });
+  }
+
+  const resetColorsBtn = document.getElementById("btn-reset-colors");
+  if (resetColorsBtn) {
+    resetColorsBtn.addEventListener("click", () => {
+      const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
+      const all = getCustomColors();
+      all[theme] = {};
+      saveCustomColors(all);
+      applyCustomColors(theme);
+      showToast(`${theme === "night" ? "Night" : "Day"} colors reset`);
+    });
+  }
   byId("confirm-cancel").addEventListener("click", () => closeConfirm(false));
   byId("confirm-ok").addEventListener("click", () => closeConfirm(true));
   byId("confirm-backdrop").addEventListener("click", (e) => {
@@ -1491,6 +1607,15 @@ function bindEvents() {
   document.getElementById("btn-export-backup").addEventListener("click", async () => {
     try {
       const data = await exportBackupData();
+      const [geminiKey, geminiModel] = await Promise.all([
+        getSetting("geminiKey", ""),
+        getSetting("geminiModel", "")
+      ]);
+      data.settings = {
+        ...(data.settings || {}),
+        ...(geminiKey ? { geminiKey } : {}),
+        ...(geminiModel ? { geminiModel } : {})
+      };
       const filename = `pantry-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const jsonStr = JSON.stringify(data, null, 2);
       const blob = new Blob([jsonStr], { type: "application/json" });
@@ -1512,7 +1637,7 @@ function bindEvents() {
 
       const nowIso = new Date().toISOString();
       await setSetting("lastBackupAt", nowIso);
-      showToast("Backup exported (API key excluded)");
+      showToast("Backup exported (API key included)");
       renderSettingsMeta();
     } catch (err) {
       if (err?.name !== "AbortError") showToast(err.message || "Export failed");
@@ -1533,6 +1658,16 @@ function bindEvents() {
       });
       if (ok) {
         const res = await importBackupData(parsed);
+        const importedKey = parsed?.settings?.geminiKey || parsed?.geminiKey || "";
+        const importedModel = parsed?.settings?.geminiModel || parsed?.geminiModel || "";
+        if (typeof importedKey === "string" && importedKey.trim()) {
+          await setSetting("geminiKey", importedKey.trim());
+          const keyInput = document.getElementById("setting-gemini-key");
+          if (keyInput) keyInput.value = importedKey.trim();
+        }
+        if (typeof importedModel === "string" && importedModel.trim()) {
+          await setSetting("geminiModel", importedModel.trim());
+        }
         const msg = res?.skippedCooked > 0
           ? `Backup restored (${res.skippedCooked} old cooked entries skipped)`
           : "Backup restored";

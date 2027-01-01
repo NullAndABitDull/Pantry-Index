@@ -144,7 +144,7 @@
 
         <div class="card">
           <h2 class="card-title">Gemini AI Import</h2>
-          <p class="muted-text small">Your API key is stored only on this device and excluded from backups. On the free tier, Google may use submitted text to improve its products.</p>
+          <p class="muted-text small">Your API key is stored on this device and included in JSON backups—keep backup files private. On the free tier, Google may use submitted text to improve its products.</p>
           <label class="field-label" for="setting-gemini-key">Gemini API Key</label>
           <input id="setting-gemini-key" class="input-field" type="password" placeholder="Paste API key from Google AI Studio" autocomplete="off" />
 
@@ -172,8 +172,36 @@
         <div class="card">
           <h2 class="card-title">Appearance</h2>
           <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night.</p>
-          <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
-          <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
+          <div class="row-gap">
+            <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
+            <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Color Customization</h2>
+          <p id="custom-color-mode-label" class="muted-text small">Customizing Day theme colors. Saved automatically on this device.</p>
+          <div class="color-picker-grid">
+            <label class="color-picker-item">
+              <span>Primary</span>
+              <input id="color-primary" type="color" class="color-input" />
+            </label>
+            <label class="color-picker-item">
+              <span>Accent</span>
+              <input id="color-accent" type="color" class="color-input" />
+            </label>
+            <label class="color-picker-item">
+              <span>Background</span>
+              <input id="color-bg" type="color" class="color-input" />
+            </label>
+            <label class="color-picker-item">
+              <span>Surface</span>
+              <input id="color-surface" type="color" class="color-input" />
+            </label>
+          </div>
+          <div class="row-gap">
+            <button id="btn-reset-colors" class="btn secondary small" type="button">Reset Colors</button>
+          </div>
         </div>
 
         <div class="card danger-card">
