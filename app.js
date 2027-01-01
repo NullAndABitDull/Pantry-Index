@@ -63,7 +63,7 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => t.classList.add("hidden"), 2400);
 }
 
-// Theme management (prefixed key: pantry-theme)
+// Theme management (prefixed keys: pantry-appearance-mode, pantry-theme, pantry-custom-colors)
 const DEFAULT_THEME_COLORS = {
   day: {
     primary: "#10233F",
@@ -79,27 +79,42 @@ const DEFAULT_THEME_COLORS = {
   }
 };
 
-function getCustomColors() {
+function isValidHexColor(val) {
+  return typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+}
+
+function getCustomPalette() {
   try {
     const raw = localStorage.getItem("pantry-custom-colors");
     const parsed = raw ? JSON.parse(raw) : {};
-    return {
-      day: parsed && typeof parsed.day === "object" ? parsed.day : {},
-      night: parsed && typeof parsed.night === "object" ? parsed.night : {}
-    };
+    const source = parsed && typeof parsed.custom === "object"
+      ? parsed.custom
+      : (parsed && typeof parsed.day === "object" ? parsed.day : parsed);
+    const out = {};
+    for (const k of ["primary", "accent", "bg", "surface"]) {
+      if (source && isValidHexColor(source[k])) out[k] = source[k];
+    }
+    return out;
   } catch {
-    return { day: {}, night: {} };
+    return {};
   }
 }
 
-function saveCustomColors(colors) {
+function saveCustomPalette(palette) {
+  const clean = {};
+  for (const k of ["primary", "accent", "bg", "surface"]) {
+    if (palette && isValidHexColor(palette[k])) clean[k] = palette[k];
+  }
   try {
-    localStorage.setItem("pantry-custom-colors", JSON.stringify(colors));
+    localStorage.setItem("pantry-custom-colors", JSON.stringify({ custom: clean }));
   } catch {}
 }
 
-function isValidHexColor(val) {
-  return typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+function getAppearanceMode() {
+  const saved = localStorage.getItem("pantry-appearance-mode");
+  if (saved === "day" || saved === "night" || saved === "custom") return saved;
+  const legacyTheme = localStorage.getItem("pantry-theme");
+  return legacyTheme === "night" ? "night" : "day";
 }
 
 function mixHex(hexA, hexB, weight = 0.5) {
@@ -107,63 +122,6 @@ function mixHex(hexA, hexB, weight = 0.5) {
   const b = [1, 3, 5].map((i) => parseInt(hexB.slice(i, i + 2), 16));
   const mix = a.map((v, i) => Math.round(v * (1 - weight) + b[i] * weight));
   return `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-}
-
-function applyCustomColors(theme) {
-  const t = theme === "night" ? "night" : "day";
-  const all = getCustomColors();
-  const overrides = all[t] || {};
-  const defaults = DEFAULT_THEME_COLORS[t];
-  const root = document.documentElement;
-
-  const map = {
-    primary: ["--primary", "--pill-bg"],
-    accent: ["--accent"],
-    bg: ["--bg"],
-    surface: ["--surface"]
-  };
-
-  for (const [key, cssVars] of Object.entries(map)) {
-    const val = overrides[key];
-    if (isValidHexColor(val)) {
-      cssVars.forEach((v) => root.style.setProperty(v, val));
-    } else {
-      cssVars.forEach((v) => root.style.removeProperty(v));
-    }
-  }
-
-  const effectivePrimary = isValidHexColor(overrides.primary) ? overrides.primary : defaults.primary;
-  const effectiveBg = isValidHexColor(overrides.bg) ? overrides.bg : defaults.bg;
-  const effectiveSurface = isValidHexColor(overrides.surface) ? overrides.surface : defaults.surface;
-
-  const hasCustomSurface = isValidHexColor(overrides.surface);
-  const hasCustomBg = isValidHexColor(overrides.bg);
-  const hasCustomPrimary = isValidHexColor(overrides.primary);
-
-  if (hasCustomSurface || hasCustomBg) {
-    const surfaceText = getContrastText(effectiveSurface);
-    const isLightSurface = surfaceText === "#10233F";
-    root.style.setProperty("--text", surfaceText);
-    root.style.setProperty("--surface-alt", mixHex(effectiveSurface, effectiveBg, 0.25));
-    root.style.setProperty("--border", mixHex(effectiveSurface, surfaceText, isLightSurface ? 0.16 : 0.22));
-    root.style.setProperty("--danger-bg", mixHex(effectiveSurface, "#C84B4B", isLightSurface ? 0.12 : 0.22));
-  } else {
-    ["--text", "--surface-alt", "--border", "--danger-bg"].forEach((v) => root.style.removeProperty(v));
-  }
-
-  if (hasCustomPrimary) {
-    const primaryText = getContrastText(effectivePrimary);
-    root.style.setProperty("--primary-contrast", primaryText);
-    root.style.setProperty("--pill-text", primaryText);
-  } else {
-    root.style.removeProperty("--primary-contrast");
-    root.style.removeProperty("--pill-text");
-  }
-
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", effectiveBg);
-
-  syncColorPickerUI(t, overrides, defaults);
 }
 
 function getContrastText(hex) {
@@ -175,16 +133,44 @@ function getContrastText(hex) {
   return luminance > 0.58 ? "#10233F" : "#FFFDF9";
 }
 
-function syncColorPickerUI(theme, overrides, defaults) {
+function clearCustomCssVars(root) {
+  [
+    "--primary",
+    "--pill-bg",
+    "--accent",
+    "--bg",
+    "--surface",
+    "--text",
+    "--surface-alt",
+    "--border",
+    "--danger-bg",
+    "--primary-contrast",
+    "--pill-text"
+  ].forEach((v) => root.style.removeProperty(v));
+}
+
+function syncAppearancePillUI(mode) {
+  const pill = document.getElementById("appearance-mode-pill");
+  const idx = mode === "night" ? 1 : mode === "custom" ? 2 : 0;
+  if (pill) pill.style.transform = `translateX(${idx * 100}%)`;
+  document.querySelectorAll("[data-appearance-mode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.appearanceMode === mode);
+  });
+}
+
+function syncColorPickerUI(mode, palette) {
   const modeLabel = document.getElementById("custom-color-mode-label");
   if (modeLabel) {
-    modeLabel.textContent = `Customizing ${theme === "night" ? "Night" : "Day"} theme colors. Saved automatically on this device.`;
+    modeLabel.textContent = mode === "custom"
+      ? "Custom mode active. Changing a color updates your Custom palette."
+      : "Day and Night are locked. Changing any color switches to Custom.";
   }
+  const base = mode === "night" ? DEFAULT_THEME_COLORS.night : DEFAULT_THEME_COLORS.day;
   const fields = {
-    "color-primary": isValidHexColor(overrides.primary) ? overrides.primary : defaults.primary,
-    "color-accent": isValidHexColor(overrides.accent) ? overrides.accent : defaults.accent,
-    "color-bg": isValidHexColor(overrides.bg) ? overrides.bg : defaults.bg,
-    "color-surface": isValidHexColor(overrides.surface) ? overrides.surface : defaults.surface
+    "color-primary": isValidHexColor(palette.primary) ? palette.primary : base.primary,
+    "color-accent": isValidHexColor(palette.accent) ? palette.accent : base.accent,
+    "color-bg": isValidHexColor(palette.bg) ? palette.bg : base.bg,
+    "color-surface": isValidHexColor(palette.surface) ? palette.surface : base.surface
   };
   for (const [id, hex] of Object.entries(fields)) {
     const input = document.getElementById(id);
@@ -198,16 +184,56 @@ function syncColorPickerUI(theme, overrides, defaults) {
   }
 }
 
-function applyTheme(theme) {
-  const t = theme === "night" ? "night" : "day";
-  document.documentElement.setAttribute("data-theme", t);
-  localStorage.setItem("pantry-theme", t);
-  applyCustomColors(t);
-}
+function applyAppearanceMode(mode) {
+  const m = mode === "night" || mode === "custom" ? mode : "day";
+  localStorage.setItem("pantry-appearance-mode", m);
 
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute("data-theme");
-  applyTheme(cur === "night" ? "day" : "night");
+  const root = document.documentElement;
+  const palette = getCustomPalette();
+
+  if (m === "day" || m === "night") {
+    root.setAttribute("data-theme", m);
+    localStorage.setItem("pantry-theme", m);
+    clearCustomCssVars(root);
+    const defaults = DEFAULT_THEME_COLORS[m];
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", defaults.bg);
+    syncAppearancePillUI(m);
+    syncColorPickerUI(m, palette);
+    return;
+  }
+
+  // Custom mode: apply custom palette on top of clean base
+  const effectivePrimary = isValidHexColor(palette.primary) ? palette.primary : DEFAULT_THEME_COLORS.day.primary;
+  const effectiveAccent = isValidHexColor(palette.accent) ? palette.accent : DEFAULT_THEME_COLORS.day.accent;
+  const effectiveBg = isValidHexColor(palette.bg) ? palette.bg : DEFAULT_THEME_COLORS.day.bg;
+  const effectiveSurface = isValidHexColor(palette.surface) ? palette.surface : DEFAULT_THEME_COLORS.day.surface;
+
+  const bgText = getContrastText(effectiveBg);
+  root.setAttribute("data-theme", bgText === "#FFFDF9" ? "night" : "day");
+
+  root.style.setProperty("--primary", effectivePrimary);
+  root.style.setProperty("--pill-bg", effectivePrimary);
+  root.style.setProperty("--accent", effectiveAccent);
+  root.style.setProperty("--bg", effectiveBg);
+  root.style.setProperty("--surface", effectiveSurface);
+
+  const surfaceText = getContrastText(effectiveSurface);
+  const isLightSurface = surfaceText === "#10233F";
+  root.style.setProperty("--text", surfaceText);
+  root.style.setProperty("--surface-alt", mixHex(effectiveSurface, effectiveBg, 0.25));
+  root.style.setProperty("--border", mixHex(effectiveSurface, surfaceText, isLightSurface ? 0.16 : 0.22));
+  root.style.setProperty("--danger-bg", mixHex(effectiveSurface, "#C84B4B", isLightSurface ? 0.12 : 0.22));
+
+  const primaryText = getContrastText(effectivePrimary);
+  root.style.setProperty("--primary-contrast", primaryText);
+  root.style.setProperty("--pill-text", primaryText);
+
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", effectiveBg);
+
+  syncAppearancePillUI("custom");
+  syncColorPickerUI("custom", palette);
 }
 
 // Internal confirmation sheet (matches app bottom sheets)
@@ -1463,7 +1489,13 @@ function setupWalkthrough() {
 
 function bindEvents() {
   setupWalkthrough();
-  document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
+  document.querySelectorAll("[data-appearance-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.appearanceMode;
+      applyAppearanceMode(mode);
+      showToast(mode === "custom" ? "Custom appearance enabled" : `${mode === "night" ? "Night" : "Day"} theme active`);
+    });
+  });
 
   const colorInputMap = [
     ["color-primary", "primary"],
@@ -1475,25 +1507,29 @@ function bindEvents() {
     const input = document.getElementById(id);
     if (!input) continue;
     input.addEventListener("input", (e) => {
-      const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
       const val = e.target.value;
       if (!isValidHexColor(val)) return;
-      const all = getCustomColors();
-      all[theme] = { ...(all[theme] || {}), [key]: val };
-      saveCustomColors(all);
-      applyCustomColors(theme);
+      const currentMode = getAppearanceMode();
+      const palette = getCustomPalette();
+      if (currentMode !== "custom") {
+        const base = currentMode === "night" ? DEFAULT_THEME_COLORS.night : DEFAULT_THEME_COLORS.day;
+        palette.primary = palette.primary || base.primary;
+        palette.accent = palette.accent || base.accent;
+        palette.bg = palette.bg || base.bg;
+        palette.surface = palette.surface || base.surface;
+      }
+      palette[key] = val;
+      saveCustomPalette(palette);
+      applyAppearanceMode("custom");
     });
   }
 
   const resetColorsBtn = document.getElementById("btn-reset-colors");
   if (resetColorsBtn) {
     resetColorsBtn.addEventListener("click", () => {
-      const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
-      const all = getCustomColors();
-      all[theme] = {};
-      saveCustomColors(all);
-      applyCustomColors(theme);
-      showToast(`${theme === "night" ? "Night" : "Day"} colors reset`);
+      saveCustomPalette({});
+      applyAppearanceMode("day");
+      showToast("Custom colors reset • Switched to Day");
     });
   }
   byId("confirm-cancel").addEventListener("click", () => closeConfirm(false));
@@ -1660,12 +1696,14 @@ function bindEvents() {
         getSetting("geminiKey", ""),
         getSetting("geminiModel", "")
       ]);
+      const appearanceMode = getAppearanceMode();
       const theme = localStorage.getItem("pantry-theme") || "day";
-      const customColors = getCustomColors();
+      const customColors = { custom: getCustomPalette() };
       data.settings = {
         ...(data.settings || {}),
         ...(geminiKey ? { geminiKey } : {}),
         ...(geminiModel ? { geminiModel } : {}),
+        appearanceMode,
         theme,
         customColors
       };
@@ -1723,23 +1761,23 @@ function bindEvents() {
         }
         const importedColors = parsed?.settings?.customColors;
         if (importedColors && typeof importedColors === "object") {
-          const clean = { day: {}, night: {} };
-          for (const mode of ["day", "night"]) {
-            if (importedColors[mode] && typeof importedColors[mode] === "object") {
-              for (const k of ["primary", "accent", "bg", "surface"]) {
-                if (isValidHexColor(importedColors[mode][k])) {
-                  clean[mode][k] = importedColors[mode][k];
-                }
-              }
-            }
+          const source = importedColors.custom && typeof importedColors.custom === "object"
+            ? importedColors.custom
+            : (importedColors.day && typeof importedColors.day === "object" ? importedColors.day : importedColors);
+          const clean = {};
+          for (const k of ["primary", "accent", "bg", "surface"]) {
+            if (source && isValidHexColor(source[k])) clean[k] = source[k];
           }
-          saveCustomColors(clean);
+          saveCustomPalette(clean);
         }
+        const importedMode = parsed?.settings?.appearanceMode;
         const importedTheme = parsed?.settings?.theme;
-        if (importedTheme === "day" || importedTheme === "night") {
-          applyTheme(importedTheme);
+        if (importedMode === "day" || importedMode === "night" || importedMode === "custom") {
+          applyAppearanceMode(importedMode);
+        } else if (importedTheme === "night") {
+          applyAppearanceMode("night");
         } else {
-          applyTheme(document.documentElement.getAttribute("data-theme") || "day");
+          applyAppearanceMode("day");
         }
         const msg = res?.skippedCooked > 0
           ? `Backup restored (${res.skippedCooked} old cooked entries skipped)`
@@ -1770,8 +1808,7 @@ function bindEvents() {
 }
 
 (async function init() {
-  const savedTheme = localStorage.getItem("pantry-theme") || "day";
-  applyTheme(savedTheme);
+  applyAppearanceMode(getAppearanceMode());
   bindEvents();
   await refreshData();
   if ("serviceWorker" in navigator) {

@@ -568,6 +568,10 @@ body {
   margin-bottom: 14px;
 }
 
+.segmented-control.three-way {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .segmented-pill {
   position: absolute;
   top: 4px;
@@ -577,6 +581,10 @@ body {
   background: var(--pill-bg);
   border-radius: 999px;
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.segmented-control.three-way .segmented-pill {
+  width: calc((100% - 8px) / 3);
 }
 
 .segmented-btn {

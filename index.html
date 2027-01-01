@@ -171,9 +171,14 @@
 
         <div class="card">
           <h2 class="card-title">Appearance</h2>
-          <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night.</p>
+          <p class="muted-text small">Warm parchment &amp; deep navy by day; midnight navy &amp; brushed gold by night; or your own custom palette.</p>
+          <div class="segmented-control three-way" role="tablist" aria-label="Appearance mode">
+            <div id="appearance-mode-pill" class="segmented-pill"></div>
+            <button class="segmented-btn active" type="button" data-appearance-mode="day">Day</button>
+            <button class="segmented-btn" type="button" data-appearance-mode="night">Night</button>
+            <button class="segmented-btn" type="button" data-appearance-mode="custom">Custom</button>
+          </div>
           <div class="row-gap">
-            <button id="btn-settings-theme" class="btn secondary" type="button">Switch Theme</button>
             <button id="btn-replay-walkthrough" class="btn secondary" type="button">Replay walkthrough</button>
           </div>
         </div>
