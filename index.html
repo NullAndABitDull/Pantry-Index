@@ -93,7 +93,11 @@
         </div>
 
         <div id="recipe-category-pills" class="pill-scroll" role="tablist" aria-label="Recipe categories"></div>
-        <div id="recipe-ingredient-pills" class="pill-scroll" aria-label="Quick ingredient filters"></div>
+        <div class="toolbar">
+          <select id="recipe-ingredient-filter" class="input-field" aria-label="Filter recipes by ingredient">
+            <option value="">All ingredients</option>
+          </select>
+        </div>
 
         <div id="recipes-ready-section" class="section-block">
           <div class="group-header">Ready to Cook (In Pantry)</div>

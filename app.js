@@ -543,46 +543,34 @@ function renderRecipeFilters(typeRecipes) {
     }
   }
 
-  const ingPills = document.getElementById("recipe-ingredient-pills");
-  if (ingPills) {
-    ingPills.replaceChildren();
-    const counts = new Map();
+  const ingSelect = document.getElementById("recipe-ingredient-filter");
+  if (ingSelect) {
+    const ingMap = new Map();
+    const stopTokens = new Set(["fresh", "frozen", "dried", "ground", "sliced", "chopped", "minced", "organic", "raw", "unsweetened"]);
     for (const r of typeRecipes) {
-      const seenInRecipe = new Set();
       for (const ing of r.ingredients || []) {
         const raw = String(ing?.name || "").trim().toLowerCase();
         if (!raw) continue;
-        // Prefer the first/core ingredient token (e.g. chicken, mango) over generic modifiers
-        const stopTokens = new Set(["fresh", "frozen", "dried", "ground", "sliced", "chopped", "minced", "organic", "raw", "unsweetened"]);
         const tokens = raw.split(/[^a-z]+/).filter((t) => t.length >= 3 && !stopTokens.has(t));
         const key = tokens[0] || raw;
-        if (!seenInRecipe.has(key)) {
-          seenInRecipe.add(key);
-          counts.set(key, (counts.get(key) || 0) + 1);
-        }
+        if (!ingMap.has(key)) ingMap.set(key, capitalizeFirst(key));
       }
     }
-    const topIngs = Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 8)
-      .map(([name]) => name);
-
-    if (topIngs.length > 0) {
-      ingPills.classList.remove("hidden");
-      ingPills.classList.add("compact");
-      for (const ingName of topIngs) {
-        const active = state.recipeIngredientFilter === ingName;
-        const btn = el("button", `filter-pill${active ? " active" : ""}`, capitalizeFirst(ingName));
-        btn.type = "button";
-        btn.addEventListener("click", () => {
-          state.recipeIngredientFilter = active ? "" : ingName;
-          renderRecipes();
-        });
-        ingPills.appendChild(btn);
-      }
-    } else {
-      ingPills.classList.add("hidden");
+    const sortedIngs = Array.from(ingMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+    if (state.recipeIngredientFilter && !ingMap.has(state.recipeIngredientFilter)) {
+      state.recipeIngredientFilter = "";
     }
+    ingSelect.replaceChildren();
+    const defaultOpt = el("option", "", "All ingredients");
+    defaultOpt.value = "";
+    ingSelect.appendChild(defaultOpt);
+    for (const [val, label] of sortedIngs) {
+      const opt = el("option", "", label);
+      opt.value = val;
+      if (state.recipeIngredientFilter === val) opt.selected = true;
+      ingSelect.appendChild(opt);
+    }
+    ingSelect.disabled = sortedIngs.length === 0;
   }
 
   const hasFilter = Boolean(
@@ -1408,6 +1396,8 @@ function bindEvents() {
       state.recipeSearch = "";
       const searchEl = document.getElementById("recipe-search");
       if (searchEl) searchEl.value = "";
+      const ingEl = document.getElementById("recipe-ingredient-filter");
+      if (ingEl) ingEl.value = "";
       renderRecipes();
     });
   });
@@ -1417,12 +1407,19 @@ function bindEvents() {
     renderRecipes();
   });
 
+  document.getElementById("recipe-ingredient-filter").addEventListener("change", (e) => {
+    state.recipeIngredientFilter = e.target.value;
+    renderRecipes();
+  });
+
   document.getElementById("btn-clear-recipe-filters").addEventListener("click", () => {
     state.recipeSearch = "";
     state.recipeCategory = "All";
     state.recipeIngredientFilter = "";
     const searchEl = document.getElementById("recipe-search");
     if (searchEl) searchEl.value = "";
+    const ingEl = document.getElementById("recipe-ingredient-filter");
+    if (ingEl) ingEl.value = "";
     renderRecipes();
   });
 
