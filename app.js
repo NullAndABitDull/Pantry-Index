@@ -65,7 +65,6 @@ function applyTheme(theme) {
   const t = theme === "night" ? "night" : "day";
   document.documentElement.setAttribute("data-theme", t);
   localStorage.setItem("pantry-theme", t);
-  document.getElementById("theme-toggle").textContent = t === "night" ? "Day" : "Night";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", t === "night" ? "#0B1424" : "#F7F4ED");
 }
@@ -1211,7 +1210,6 @@ function setupWalkthrough() {
 
 function bindEvents() {
   setupWalkthrough();
-  document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
   document.getElementById("btn-settings-theme").addEventListener("click", toggleTheme);
   byId("confirm-cancel").addEventListener("click", () => closeConfirm(false));
   byId("confirm-ok").addEventListener("click", () => closeConfirm(true));
