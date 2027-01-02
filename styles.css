@@ -42,19 +42,26 @@
   padding: 0;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
+  min-height: 100dvh;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
 .app-shell {
-  max-width: 640px;
+  width: 100%;
+  max-width: 680px;
   margin: 0 auto;
-  min-height: 100vh;
-  padding: 16px 16px calc(88px + var(--safe-bottom));
+  min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(88px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
 }
 
 .app-header {
@@ -374,8 +381,7 @@ body {
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 100%;
-  max-width: 640px;
+  width: min(100%, 680px);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   background: var(--surface);
@@ -426,7 +432,7 @@ body {
 .modal-sheet {
   width: 100%;
   max-width: 640px;
-  max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   background: var(--surface);
   border-top-left-radius: 20px;
@@ -750,4 +756,91 @@ body {
   cursor: pointer;
   border: none;
   padding: 0;
+}
+
+
+/* Adaptive device & browser layout */
+@media (min-width: 768px) {
+  .app-shell {
+    max-width: 960px;
+    padding-top: 24px;
+    padding-bottom: 104px;
+  }
+
+  .bottom-nav {
+    width: min(92%, 680px);
+    bottom: 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px;
+    box-shadow: 0 10px 30px rgba(11, 20, 36, 0.14);
+  }
+
+  .nav-pill-indicator {
+    top: 6px;
+    left: 6px;
+    width: calc((100% - 12px) / 5);
+  }
+
+  .modal-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .modal-sheet {
+    border-radius: 20px;
+    max-height: 84dvh;
+    padding: 20px 22px 24px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  #recipes-ready-list,
+  #recipes-list,
+  #cook-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  #tab-settings {
+    display: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  #tab-settings.active {
+    display: grid;
+  }
+
+  #tab-settings > .banner,
+  #tab-settings > .card.danger-card {
+    grid-column: 1 / -1;
+  }
+
+  #tab-settings > .card {
+    margin-bottom: 0;
+  }
+}
+
+@media (min-width: 1120px) {
+  .app-shell {
+    max-width: 1120px;
+  }
+}
+
+html[data-device="desktop"] .btn:hover,
+html[data-device="desktop"] .filter-pill:hover,
+html[data-device="desktop"] .icon-btn:hover {
+  filter: brightness(0.97);
+}
+
+html[data-device="mobile"] .btn,
+html[data-device="mobile"] .filter-pill,
+html[data-device="mobile"] .nav-btn {
+  touch-action: manipulation;
 }

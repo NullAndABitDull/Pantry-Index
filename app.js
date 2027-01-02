@@ -1487,6 +1487,50 @@ function setupWalkthrough() {
   if (!done) openWalkthrough();
 }
 
+// Automatic device & browser detection (desktop / tablet / mobile)
+function detectDeviceProfile() {
+  const ua = navigator.userAgent || "";
+  const width = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const maxTouch = navigator.maxTouchPoints || 0;
+  const coarsePointer = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  const isIPadOS = /Macintosh/.test(ua) && maxTouch > 1;
+  const isTabletUA = /iPad|Android(?!.*Mobile)|Tablet/i.test(ua) || isIPadOS;
+  const isMobileUA = /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry/i.test(ua);
+
+  let formFactor = "desktop";
+  if (width < 768 && (isMobileUA || coarsePointer)) {
+    formFactor = "mobile";
+  } else if (width < 1024 && (isTabletUA || coarsePointer)) {
+    formFactor = "tablet";
+  } else if (width < 640) {
+    formFactor = "mobile";
+  }
+
+  const isStandalone =
+    window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    window.navigator.standalone === true;
+  const orientation = window.innerHeight >= window.innerWidth ? "portrait" : "landscape";
+
+  const root = document.documentElement;
+  root.dataset.device = formFactor;
+  root.dataset.input = coarsePointer ? "touch" : "pointer";
+  root.dataset.orientation = orientation;
+  root.dataset.standalone = isStandalone ? "1" : "0";
+}
+
+function bindDeviceDetection() {
+  detectDeviceProfile();
+  let resizeTimer = null;
+  const scheduleDetect = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(detectDeviceProfile, 120);
+  };
+  window.addEventListener("resize", scheduleDetect, { passive: true });
+  window.addEventListener("orientationchange", scheduleDetect, { passive: true });
+  window.matchMedia?.("(pointer: coarse)")?.addEventListener?.("change", detectDeviceProfile);
+  window.matchMedia?.("(display-mode: standalone)")?.addEventListener?.("change", detectDeviceProfile);
+}
+
 function bindEvents() {
   setupWalkthrough();
   document.querySelectorAll("[data-appearance-mode]").forEach((btn) => {
@@ -1808,6 +1852,7 @@ function bindEvents() {
 }
 
 (async function init() {
+  bindDeviceDetection();
   applyAppearanceMode(getAppearanceMode());
   bindEvents();
   await refreshData();
