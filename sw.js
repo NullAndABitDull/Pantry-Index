@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v28-steps-fallback";
+const CACHE_NAME = "pantry-cache-v29-modal-scrollbar";
 
 const ASSETS = [
   "./",

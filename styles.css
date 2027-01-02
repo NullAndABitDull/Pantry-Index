@@ -439,6 +439,12 @@ body {
   border-top-right-radius: 20px;
   border: 1px solid var(--border);
   padding: 16px 16px calc(24px + var(--safe-bottom));
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.modal-sheet::-webkit-scrollbar {
+  display: none;
 }
 
 .modal-header {
