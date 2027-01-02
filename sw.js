@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v27-desktop-align";
+const CACHE_NAME = "pantry-cache-v28-steps-fallback";
 
 const ASSETS = [
   "./",

@@ -851,16 +851,26 @@ function openRecipeViewer(recipe, targetServings = null) {
       const ul = el("ul", "step-checklist");
       steps.forEach((stepText, idx) => {
         const li = el("li", `step-check-item${doneSet.has(idx) ? " done" : ""}`);
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = doneSet.has(idx);
-        cb.addEventListener("change", () => {
-          if (cb.checked) doneSet.add(idx);
-          else doneSet.delete(idx);
+        li.setAttribute("role", "checkbox");
+        li.setAttribute("aria-checked", doneSet.has(idx) ? "true" : "false");
+        li.tabIndex = 0;
+
+        const toggleStep = () => {
+          if (doneSet.has(idx)) doneSet.delete(idx);
+          else doneSet.add(idx);
           renderStepsSection();
+        };
+
+        li.addEventListener("click", toggleStep);
+        li.addEventListener("keydown", (e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            toggleStep();
+          }
         });
+
         const txt = el("div", "", `${idx + 1}. ${stepText}`);
-        li.append(cb, txt);
+        li.appendChild(txt);
         ul.appendChild(li);
       });
       card.appendChild(ul);
@@ -1192,8 +1202,13 @@ function openAiImportModal() {
     } catch (err) {
       runBtn.disabled = false;
       status.textContent = "";
+      const hasUrl = /https?:\/\//i.test(raw);
       openRecipeForm(null, raw, false);
-      showToast(err.message || "AI failed — opened manual form");
+      if (hasUrl && selectedImages.length === 0) {
+        showToast("Site blocked URL fetch — paste recipe text or upload screenshots");
+      } else {
+        showToast(err.message || "AI failed — opened manual form");
+      }
     }
   });
 
