@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v26-responsive";
+const CACHE_NAME = "pantry-cache-v27-desktop-align";
 
 const ASSETS = [
   "./",
