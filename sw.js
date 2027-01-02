@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-cache-v29-modal-scrollbar";
+const CACHE_NAME = "pantry-cache-v30-stepper-fit";
 
 const ASSETS = [
   "./",
