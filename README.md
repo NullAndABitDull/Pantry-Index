@@ -1,4 +1,4 @@
-# Pantry Index
+# Jarful
 
 A pantry tracker and recipe book that tells you what you're missing before you cook. It runs in the browser and can be added to your home screen.
 
